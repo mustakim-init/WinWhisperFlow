@@ -40,7 +40,7 @@ public partial class MainWindow : Window
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
     {
         if (e.Category == UserPreferenceCategory.General)
-            Dispatcher.Invoke(() => ApplyThemeToTitleBar());
+            Dispatcher.Invoke(() => { ApplyThemeToTitleBar(); ApplyThemeToBackground(); });
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -48,6 +48,7 @@ public partial class MainWindow : Window
         try
         {
             ApplyThemeToTitleBar();
+            ApplyThemeToBackground();
             CreateTrayIcon();
             AppendLog($"BaseDirectory: {AppContext.BaseDirectory}");
 
@@ -150,6 +151,16 @@ public partial class MainWindow : Window
         int result = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref useImmersiveDarkMode, sizeof(int));
         if (result != 0)
             DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref useImmersiveDarkMode, sizeof(int));
+    }
+
+    private void ApplyThemeToBackground()
+    {
+        bool isDark = DetectWindowsDarkMode();
+        var bg = isDark
+            ? System.Windows.Media.Color.FromRgb(0x14, 0x14, 0x16)
+            : System.Windows.Media.Color.FromRgb(0xF0, 0xF2, 0xF5);
+        RootGrid.Background = new System.Windows.Media.SolidColorBrush(bg);
+        WebView.DefaultBackgroundColor = Drawing.Color.FromArgb(bg.R, bg.G, bg.B);
     }
 
     private static readonly object _logLock = new();

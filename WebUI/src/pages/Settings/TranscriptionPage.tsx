@@ -183,13 +183,6 @@ export function TranscriptionSettingsPage() {
 
   return (
     <div className="space-y-8 max-w-2xl">
-      {store.modelLoaded && isDml(device) && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <strong>DML model detected.</strong> DirectML only supports Language, No-Speech Threshold,
-          and Log-Prob Threshold. Switch to a CPU or CUDA model for full tuning control.
-        </div>
-      )}
-
       <SettingSection title="Model" description="Which AI model to use">
         <SettingRow title="Model" description="Larger models are more accurate but slower" action={
           <Select options={downloadedModels.length > 0 ? downloadedModels : [{ label: 'No models downloaded', value: '__none__' }]}
@@ -227,7 +220,7 @@ export function TranscriptionSettingsPage() {
       <p className="text-xs text-muted-foreground -mt-4">
         Editing <strong>{editingProfile === 'voice' ? 'Voice/Speech' : 'Music'}</strong> defaults.
         {editingProfile !== store.activeProfile && (
-          <span className="text-amber-400/70 ml-1">
+          <span className="text-accent/70 ml-1">
             (This profile is not active — switch to a {editingProfile === 'voice' ? 'Voice' : 'Music'} tab in the Transcribe page to use these values.)
           </span>
         )}

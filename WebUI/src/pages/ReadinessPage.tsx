@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Loader2, X, Circle, ArrowRight } from 'lucide-react';
+import { Button } from '../components/ui/Button';
 import type { SetupStep } from '../types/messages';
 
 interface ReadinessPageProps {
@@ -14,7 +15,7 @@ interface ReadinessPageProps {
 
 const statusIcon = (status: SetupStep['status']) => {
   switch (status) {
-    case 'done': return <Check size={16} className="text-emerald-400" />;
+    case 'done': return <Check size={16} className="text-success" />;
     case 'running': return <Loader2 size={16} className="text-accent animate-spin" />;
     case 'error': return <X size={16} className="text-destructive" />;
     case 'pending': return <Circle size={16} className="text-muted-foreground/40" />;
@@ -45,7 +46,7 @@ export function ReadinessPage({ steps, overall, error, statusText, onRetry, onCo
               <line x1="12" x2="12" y1="19" y2="22" />
             </svg>
           </div>
-          <h1 className="text-xl font-semibold mb-1 animate-fade-in-scale">Setting up WinWhisper Flow</h1>
+          <h1 className="text-2xl font-bold mb-1 animate-fade-in-scale">Setting up WinWhisper Flow</h1>
           <p className="text-sm text-muted-foreground animate-fade-in-delayed">Preparing your speech-to-text engine</p>
         </motion.div>
 
@@ -59,7 +60,7 @@ export function ReadinessPage({ steps, overall, error, statusText, onRetry, onCo
                 transition={{ delay: i * 0.05 }}
                 className={`flex items-center gap-3 px-4 py-3 rounded-xl border ${
                   step.status === 'error' ? 'border-destructive/30 bg-destructive/10' :
-                  step.status === 'done' ? 'border-emerald-500/20 bg-emerald-500/5' :
+                  step.status === 'done' ? 'border-success/20 bg-success/5' :
                   step.status === 'running' ? 'border-accent/20 bg-accent/5' :
                   'border-border bg-card/50'
                 }`}
@@ -123,20 +124,14 @@ export function ReadinessPage({ steps, overall, error, statusText, onRetry, onCo
             <p className="text-sm text-destructive mb-3">{error}</p>
             <div className="flex items-center justify-center gap-3">
               {onRetry && (
-                <button
-                  onClick={onRetry}
-                  className="px-5 py-2 rounded-full bg-accent text-accent-foreground text-sm font-medium hover:opacity-90 transition-opacity"
-                >
+                <Button variant="default" onClick={onRetry}>
                   Retry Setup
-                </button>
+                </Button>
               )}
               {canContinue && onContinue && (
-                <button
-                  onClick={onContinue}
-                  className="px-5 py-2 rounded-full border border-border text-sm font-medium hover:bg-muted/50 transition-colors flex items-center gap-1.5"
-                >
+                <Button variant="outline" onClick={onContinue}>
                   Continue without model <ArrowRight size={14} />
-                </button>
+                </Button>
               )}
             </div>
           </motion.div>

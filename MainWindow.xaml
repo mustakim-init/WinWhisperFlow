@@ -9,7 +9,7 @@
         MinWidth="680"
         MinHeight="520"
         WindowStartupLocation="CenterScreen">
-  <Grid>
+  <Grid x:Name="RootGrid">
     <wv2:WebView2 x:Name="WebView" AllowDrop="True" />
   </Grid>
 </Window>

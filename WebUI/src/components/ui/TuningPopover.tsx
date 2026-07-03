@@ -60,7 +60,7 @@ export function TuningPopover() {
           </p>
 
           {dml && (
-            <p className="text-xs text-amber-400/80 mb-3 leading-relaxed">
+            <p className="text-xs text-warning/80 mb-3 leading-relaxed">
               DML model — only No-Speech and Log-Prob thresholds are supported.
             </p>
           )}

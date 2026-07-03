@@ -106,7 +106,7 @@ export function ChordPicker({ open, onOpenChange, onChord, initialKeys }: ChordP
         </div>
 
         {!hasMeaningfulChord && chord.length > 0 && (
-          <p className="text-xs text-amber-400 text-center">
+          <p className="text-xs text-warning text-center">
             Add at least one non-modifier key (letter, number, or F-key)
           </p>
         )}

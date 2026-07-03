@@ -181,7 +181,13 @@ class WhisperONNXModel:
         session_opts.intra_op_num_threads = int(
             os.environ.get("WINWHISPER_CPU_THREADS", "4")
         )
-        session_opts.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # int8 encoder hangs with ORT_ENABLE_ALL on DML (fusion crash);
+        # check filename and use BASIC for int8, ALL for fp32.
+        encoder_is_int8 = "int8" in os.path.splitext(encoder_path)[0].lower()
+        session_opts.graph_optimization_level = (
+            onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC if encoder_is_int8
+            else onnxruntime.GraphOptimizationLevel.ORT_ENABLE_ALL
+        )
         session_opts.enable_mem_pattern = False
 
         self.encoder = onnxruntime.InferenceSession(
@@ -191,10 +197,20 @@ class WhisperONNXModel:
         decoder_opts = onnxruntime.SessionOptions()
         decoder_opts.intra_op_num_threads = session_opts.intra_op_num_threads
         decoder_opts.graph_optimization_level = onnxruntime.GraphOptimizationLevel.ORT_ENABLE_BASIC
-        decoder_opts.enable_mem_pattern = False
-        self.decoder = onnxruntime.InferenceSession(
-            decoder_path, sess_options=decoder_opts, providers=["CPUExecutionProvider"],
+        decoder_opts.enable_mem_pattern = True
+
+        # Use CUDA's same provider for decoder (fast), DML stays on CPU (faster per-step).
+        # The autoregressive decoder loop benefits from CPU's low latency on DirectML.
+        decoder_providers = (
+            providers if providers[0] == "CUDAExecutionProvider"
+            else ["CPUExecutionProvider"]
         )
+        self.decoder = onnxruntime.InferenceSession(
+            decoder_path, sess_options=decoder_opts, providers=decoder_providers,
+        )
+        self._decoder_provider = decoder_providers[0]
+        self._decoder_path = decoder_path
+        self._decoder_opts = decoder_opts
 
         meta = self.encoder.get_modelmeta().custom_metadata_map
         self.n_text_layer = int(meta["n_text_layer"])
@@ -229,6 +245,44 @@ class WhisperONNXModel:
             self.lang2id = dict(zip(all_lang_codes, all_lang_tokens))
 
         self.tokens = load_tokens(tokens_path)
+
+    def warmup(self):
+        """Run one full decode step to verify the decoder actually works on
+        its assigned provider. DML is always CPU (verified via benchmark —
+        faster and crash-free). CUDA decoder is unverified in production;
+        if it fails at runtime, fall back to CPU permanently for this session.
+        """
+        dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
+        mel = compute_features(dummy, SAMPLE_RATE, self.n_mels, self.expected_mel_frames)
+        cross_k, cross_v = self.run_encoder(mel)
+        sot_seq = list(self.sot_sequence)
+        tokens = np.array([sot_seq], dtype=np.int64)
+        k_cache = np.zeros((self.n_text_layer, 1, self.n_text_ctx,
+                            self.n_text_state), dtype=np.float32)
+        v_cache = np.zeros((self.n_text_layer, 1, self.n_text_ctx,
+                            self.n_text_state), dtype=np.float32)
+
+        try:
+            self.run_decoder(tokens, k_cache, v_cache, cross_k, cross_v,
+                              np.zeros(1, dtype=np.int64))
+            sys.stderr.write(f"INFO: Decoder verified on {self._decoder_provider}\n")
+            sys.stderr.flush()
+        except Exception as warmup_err:
+            if self._decoder_provider == "CPUExecutionProvider":
+                raise
+            sys.stderr.write(
+                f"WARN: Decoder on {self._decoder_provider} failed at runtime "
+                f"({warmup_err}). Falling back to CPUExecutionProvider.\n"
+            )
+            sys.stderr.flush()
+            self.decoder = onnxruntime.InferenceSession(
+                self._decoder_path,
+                sess_options=self._decoder_opts,
+                providers=["CPUExecutionProvider"],
+            )
+            self._decoder_provider = "CPUExecutionProvider"
+            self.run_decoder(tokens, k_cache, v_cache, cross_k, cross_v,
+                              np.zeros(1, dtype=np.int64))
 
     def run_encoder(self, mel):
         outputs = self.encoder.run(None,
@@ -494,10 +548,12 @@ def main():
             sys.exit(1)
 
         model = WhisperONNXModel(encoder_path, decoder_path, tokens_path, providers)
+        model.warmup()
         write({
             "ready": True,
             "model": model_name,
             "device": "DmlExecutionProvider",
+            "decoder_provider": model._decoder_provider,
             "compute_type": "float16",
         })
 

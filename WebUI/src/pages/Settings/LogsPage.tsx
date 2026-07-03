@@ -74,7 +74,7 @@ export function LogsPage() {
         <div
           ref={containerRef}
           onScroll={handleScroll}
-          className="absolute inset-0 overflow-y-auto rounded-lg border border-border/60 bg-black/20 p-3 font-mono text-xs leading-5"
+          className="absolute inset-0 overflow-y-auto rounded-lg border border-border/60 bg-muted/40 p-3 font-mono text-xs leading-5"
         >
           {store.logs.length === 0 ? (
             <div className="text-muted-foreground/40">

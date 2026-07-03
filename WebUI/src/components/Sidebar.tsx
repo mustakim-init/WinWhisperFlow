@@ -31,10 +31,10 @@ export function Sidebar({ active, onChange, ready, statusText, statusVariant }: 
   const [hovered, setHovered] = useState(false);
 
   const dotColor =
-    statusVariant === 'error' ? 'bg-red-400' :
-    statusVariant === 'warning' ? 'bg-amber-400 animate-pulse' :
-    ready ? 'bg-emerald-400' :
-    'bg-amber-400 animate-pulse';
+    statusVariant === 'error' ? 'bg-destructive' :
+    statusVariant === 'warning' ? 'bg-warning animate-pulse' :
+    ready ? 'bg-success' :
+    'bg-warning animate-pulse';
 
   return (
     <nav className="fixed left-0 top-0 h-full w-20 bg-sidebar border-r border-border flex flex-col items-center py-6 gap-6 select-none z-40">
@@ -103,9 +103,9 @@ export function Sidebar({ active, onChange, ready, statusText, statusVariant }: 
               exit={{ opacity: 0, x: -4 }}
               transition={{ duration: 0.15 }}
               className={`absolute left-full ml-3 bottom-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-[11px] font-medium shadow-lg border border-border/60 bg-popover text-popover-foreground ${
-                statusVariant === 'error' ? 'text-red-400' :
-                statusVariant === 'warning' ? 'text-amber-400' :
-                'text-emerald-400'
+                statusVariant === 'error' ? 'text-destructive' :
+                statusVariant === 'warning' ? 'text-warning' :
+                'text-success'
               }`}
             >
               {statusText}

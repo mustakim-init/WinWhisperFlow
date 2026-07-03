@@ -42,7 +42,7 @@ export function SettingsLayout() {
         <p className="text-sm text-muted-foreground mt-0.5">Configure system parameters and speech options</p>
       </div>
 
-      <nav className="flex gap-1 border-b border-border/60 shrink-0 overflow-x-auto scrollbar-hide px-4">
+      <nav className="flex gap-1 border-b border-border shrink-0 overflow-x-auto scrollbar-hide px-4">
         <LayoutGroup id="settings-tabs">
           {settingsTabs.map((tab) => {
             const isActive = activeTab === tab.id;

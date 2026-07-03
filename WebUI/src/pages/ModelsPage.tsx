@@ -162,17 +162,17 @@ export function ModelsPage() {
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm font-medium">{m.displayName}</span>
             {m.loaded && (
-              <Badge className="text-[10px] bg-accent/10 border-accent/20 text-accent font-medium hover:bg-accent/15">
+              <Badge variant="default" className="text-[10px]">
                 Loaded
               </Badge>
             )}
             {m.downloaded && !m.loaded && (
-              <Badge variant="outline" className="text-[10px] border-emerald-500/30 text-emerald-400 bg-emerald-500/5 font-medium">
+              <Badge variant="success" className="text-[10px] font-medium">
                 Downloaded
               </Badge>
             )}
             {paused && (
-              <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-400 bg-amber-500/5 font-medium">
+              <Badge variant="warning" className="text-[10px] font-medium">
                 Paused
               </Badge>
             )}
@@ -274,7 +274,7 @@ export function ModelsPage() {
                   disabled={m.loaded || loadingModels.has(m.name)}
                 >
                   {loadingModels.has(m.name) ? <Loader2 size={13} className="animate-spin" /> :
-                   m.loaded ? <Check size={13} className="text-emerald-400" /> : 'Load'}
+                   m.loaded ? <Check size={13} className="text-success" /> : 'Load'}
                 </Button>
               )}
             </div>

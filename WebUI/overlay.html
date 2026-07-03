@@ -43,8 +43,8 @@
     }
     #indicator {
       position: relative;
-      width: 24px;
-      height: 24px;
+      width: 32px;
+      height: 28px;
       flex-shrink: 0;
     }
     .bars {
@@ -56,9 +56,9 @@
       gap: 3px;
     }
     .bar {
-      width: 3px;
+      width: 4px;
       border-radius: 2px;
-      background: #d4a74c;
+      background: #4384bc;
       transition: height 0.08s ease;
     }
     .spinner {
@@ -69,11 +69,11 @@
       justify-content: center;
     }
     .spinner-ring {
-      width: 20px;
-      height: 20px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
-      border: 3px solid rgba(212, 167, 76, 0.15);
-      border-top-color: #d4a74c;
+      border: 3px solid rgba(67, 132, 188, 0.15);
+      border-top-color: #4384bc;
       animation: spin 0.8s linear infinite;
     }
     @keyframes spin {
@@ -86,18 +86,18 @@
       align-items: center;
       justify-content: center;
       border-radius: 50%;
-      background: rgba(52, 211, 153, 0.2);
+      background: rgba(54, 160, 111, 0.2);
       font-size: 14px;
-      color: #34d399;
+      color: #36a06f;
     }
     #text {
-      color: #ededed;
+      color: #eef0f2;
       font-size: 13px;
       font-weight: 500;
       white-space: nowrap;
     }
     #timer {
-      color: #999;
+      color: #808e9c;
       font-size: 12px;
       font-weight: 400;
       font-variant-numeric: tabular-nums;
@@ -182,7 +182,7 @@
       bars.forEach((b, i) => {
         const idx = domToBand[i];
         const val = idx < bands.length ? bands[idx] : 0;
-        b.style.height = Math.round(4 + val * 20) + 'px';
+        b.style.height = Math.round(6 + val * 18) + 'px';
       });
     }
 

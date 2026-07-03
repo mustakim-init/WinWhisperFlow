@@ -94,7 +94,7 @@ export function PhoneMicPage() {
           </div>
 
           {qrError && (
-            <p className="text-xs text-red-500 text-center pt-2">{qrError}</p>
+            <p className="text-xs text-destructive text-center pt-2">{qrError}</p>
           )}
 
           {store.phoneMicRunning && qrDataUrl && (
@@ -103,7 +103,7 @@ export function PhoneMicPage() {
               animate={{ opacity: 1, y: 0 }}
               className="flex flex-col items-center gap-3 pt-2"
             >
-              <div className="p-3.5 bg-white rounded-xl shadow-md border border-border">
+              <div className="p-3.5 bg-card rounded-xl shadow-md border border-border">
                 <img src={qrDataUrl} alt="QR Code" className="w-40 h-40" />
               </div>
               <p className="text-xs text-muted-foreground text-center max-w-xs leading-relaxed">
@@ -122,7 +122,7 @@ export function PhoneMicPage() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="bg-black/20 rounded-lg border border-border/80 p-4 max-h-36 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1 scrollbar-hide">
+            <div className="bg-muted/40 rounded-lg border border-border/80 p-4 max-h-36 overflow-y-auto font-mono text-[11px] leading-relaxed space-y-1 scrollbar-hide">
               <AnimatePresence initial={false}>
                 {logs.map((log, i) => (
                   <motion.div

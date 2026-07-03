@@ -24,8 +24,8 @@ const sourceIcon: Record<string, React.ReactNode> = {
 
 const sourceColor: Record<string, string> = {
   mic: 'bg-accent/10 text-accent border-accent/20',
-  phone: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
-  file: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
+  phone: 'bg-success/10 text-success border-success/20',
+  file: 'bg-info/10 text-info border-info/20',
 };
 
 export function CapturesPage() {
@@ -161,7 +161,7 @@ export function CapturesPage() {
 
             <div className="flex items-center gap-2 shrink-0">
               <Button
-                variant="outline"
+                variant="ghost"
                 size="sm"
                 onClick={() => handleCopy(selected.text)}
                 className="gap-1.5"

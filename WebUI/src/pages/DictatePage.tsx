@@ -336,7 +336,10 @@ export function DictatePage() {
   return (
     <div className="flex flex-col h-full min-h-0 relative">
       {/* Title */}
-      <h1 className="shrink-0 pt-8 pb-4 text-2xl font-bold">Transcribe</h1>
+      <div className="shrink-0 pt-8 pb-4">
+        <h1 className="text-2xl font-bold">Transcribe</h1>
+        <p className="text-sm text-muted-foreground mt-0.5">Record live audio or import files for speech-to-text</p>
+      </div>
 
       {/* Tabs root fills remaining space */}
       <Tabs defaultValue="voice" onValueChange={(val) => { setActiveTab(val); loadProfile(val === 'music' ? 'music' : 'voice'); }} className="flex flex-col flex-1 min-h-0">
@@ -370,10 +373,10 @@ export function DictatePage() {
 
       {/* Floating bottom control bar */}
       <div className="absolute bottom-0 left-0 right-0 z-20 pb-4 px-2 pointer-events-none">
-        <div className="pointer-events-auto mx-auto max-w-2xl rounded-2xl border border-border bg-card/90 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.12)] px-5 py-3.5">
-          <div className="flex items-center gap-3">
+        <div className="pointer-events-auto mx-auto max-w-2xl rounded-2xl border border-border bg-card/90 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.12)] px-10 py-4">
+          <div className="flex items-center justify-between gap-4">
             {/* Action button */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-3 shrink-0">
               {activeTab === 'voice' ? (
                 <>
                   <motion.button
@@ -382,7 +385,7 @@ export function DictatePage() {
                     title={store.phoneMicRunning ? 'Stop phone mic first to use desktop recording' : ''}
                     className={`relative shrink-0 w-11 h-11 rounded-full flex items-center justify-center transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed ${
                       store.isListening
-                        ? 'bg-red-500 text-white shadow-[0_0_16px_rgba(239,68,68,0.4)]'
+                        ? 'bg-destructive text-destructive-foreground shadow-[0_0_16px_hsl(var(--destructive)/0.4)]'
                         : 'bg-accent text-accent-foreground shadow-[0_0_12px_hsl(var(--accent)/0.3)]'
                     }`}
                     whileTap={{ scale: 0.92 }}
@@ -394,7 +397,7 @@ export function DictatePage() {
                     )}
                     {store.isListening && (
                       <motion.span
-                        className="absolute inset-0 rounded-full bg-red-500"
+                        className="absolute inset-0 rounded-full bg-destructive"
                         animate={{ scale: [1, 1.2, 1], opacity: [0.3, 0, 0.3] }}
                         transition={{ repeat: Infinity, duration: 1.5, ease: 'easeInOut' }}
                       />
@@ -430,51 +433,45 @@ export function DictatePage() {
                   </AnimatePresence>
                 </>
               ) : (
-                <Button
+                <motion.button
                   onClick={handleImportFile}
                   disabled={store.modelLoading || store.fileTranscribing}
-                  className="shrink-0 gap-2 text-sm h-9"
+                  title={activeTab === 'music' ? 'Select Music File' : 'Select Speech File'}
+                  className="shrink-0 w-11 h-11 rounded-full bg-accent text-accent-foreground flex items-center justify-center transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_12px_hsl(var(--accent)/0.3)]"
+                  whileTap={{ scale: 0.92 }}
                 >
-                  <Upload size={15} />
-                  Select {activeTab === 'music' ? 'Music' : 'Speech'} File
-                </Button>
+                  <Upload className="h-5 w-5" />
+                </motion.button>
               )}
             </div>
 
-            {/* Model + Language selectors + Tuning */}
-            <div className="flex items-center gap-2 flex-1 min-w-0">
+            {/* Model + Language selectors + Tuning + Loading */}
+            <div className="flex items-center gap-3 flex-1 min-w-0 justify-end">
               {downloadedModels.length > 0 ? (
                 <Select
                   options={downloadedModels}
                   value={store.model}
                   onChange={handleModelChange}
-                  className="w-40"
-                  label="Model"
+                  className="w-44"
                   disabled={store.modelLoading}
                 />
               ) : (
-                <div className="w-40">
-                  <label className="text-xs font-medium text-muted-foreground mb-1 block">Model</label>
-                  <div className="text-xs text-muted-foreground/60 italic px-1">No models downloaded</div>
-                </div>
+                <div className="text-xs text-muted-foreground/60 italic shrink-0">No models</div>
               )}
               <Select
                 options={languageOptions}
                 value={store.language || 'auto'}
                 onChange={handleLanguageChange}
-                className="w-32"
-                label="Language"
+                className="w-28"
               />
               <TuningPopover />
+              {store.modelLoading && (
+                <div className="flex items-center gap-1.5 text-xs bg-accent/10 text-accent rounded-full px-3 py-1.5 shrink-0">
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  Loading
+                </div>
+              )}
             </div>
-
-            {/* Loading spinner */}
-            {store.modelLoading && (
-              <div className="flex items-center gap-1.5 text-xs bg-accent/10 text-accent rounded-full px-3 py-1 shrink-0">
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span className="font-medium">Loading model</span>
-              </div>
-            )}
           </div>
         </div>
       </div>
