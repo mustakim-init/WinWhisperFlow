@@ -98,7 +98,7 @@ export function loadProfile(name: 'voice' | 'music') {
 }
 
 export const DEFAULT_VOICE: SettingProfile = {
-  beamSize: 1, temperature: 0, vadFilter: false,
+  beamSize: 1, temperature: 0, vadFilter: true,
   noSpeechThreshold: 0.45, logProbThreshold: -0.8,
   bestOf: 5, repetitionPenalty: 1, noRepeatNgramSize: 0,
   lengthPenalty: 1, compressionRatioThreshold: 2.4,
@@ -252,7 +252,7 @@ let state: AppState = {
   updateError: null as string | null,
   beamSize: 1,
   temperature: 0,
-  vadFilter: false,
+  vadFilter: true,
   noSpeechThreshold: 0.45,
   logProbThreshold: -0.8,
   bestOf: 5,

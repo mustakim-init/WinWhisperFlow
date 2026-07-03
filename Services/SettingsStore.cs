@@ -7,7 +7,7 @@ public class StoredProfile
 {
     public int BeamSize { get; set; } = 1;
     public double Temperature { get; set; } = 0;
-    public bool VadFilter { get; set; } = false;
+    public bool VadFilter { get; set; } = true;
     public double NoSpeechThreshold { get; set; } = 0.45;
     public double LogProbThreshold { get; set; } = -0.8;
     public int BestOf { get; set; } = 5;
@@ -37,7 +37,7 @@ public static class SettingsStore
     public static string? ModelDirectory { get; set; }
     public static int BeamSize { get; set; } = 1;
     public static double Temperature { get; set; } = 0;
-    public static bool VadFilter { get; set; } = false;
+    public static bool VadFilter { get; set; } = true;
     public static double NoSpeechThreshold { get; set; } = 0.45;
     public static double LogProbThreshold { get; set; } = -0.8;
     public static int BestOf { get; set; } = 5;

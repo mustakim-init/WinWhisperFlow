@@ -46,7 +46,7 @@ public sealed class UIBridge : IDisposable
     private bool _autoPasteEnabled = true;
     private int _beamSize = 1;
     private double _temperature = 0;
-    private bool _vadFilter = false;
+    private bool _vadFilter = true;
     private double _noSpeechThreshold = 0.45;
     private double _logProbThreshold = -0.8;
     private int _bestOf = 5;
