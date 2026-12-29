@@ -1,6 +1,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod audio;
+mod gguf;
 mod gpu;
 mod history;
 mod hotkey;
@@ -15,9 +16,11 @@ mod services;
 mod settings;
 mod sfx;
 mod stt;
+mod text_cleanup;
 mod tray;
 mod ui;
 mod update;
+mod vad;
 mod vocals;
 
 use std::sync::atomic::Ordering;

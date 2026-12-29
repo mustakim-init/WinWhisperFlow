@@ -98,6 +98,89 @@ fn clamp_finite(v: f64, lo: f64, hi: f64) -> f64 {
     v.clamp(lo, hi)
 }
 
+fn clean_chord(value: Option<String>) -> Option<String> {
+    value
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty())
+}
+
+fn clean_http_url(value: &str) -> String {
+    let trimmed = value.trim().trim_end_matches('/');
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        trimmed.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// Clean user word replacements: trim the spoken phrase, collapse whitespace,
+/// drop empty/duplicate entries and enforce sane limits.
+pub fn sanitize_replacements(list: Vec<Replacement>) -> Vec<Replacement> {
+    let mut out: Vec<Replacement> = Vec::new();
+    for r in list {
+        let heard = r.heard.split_whitespace().collect::<Vec<_>>().join(" ");
+        if heard.is_empty() {
+            continue;
+        }
+        let heard: String = heard.chars().take(128).collect();
+        let write: String = r.write.replace(['\r', '\n'], " ").chars().take(1000).collect();
+        let key = heard.to_lowercase();
+        if let Some(existing) = out.iter_mut().find(|e| e.heard.to_lowercase() == key) {
+            existing.write = write;
+        } else if out.len() < MAX_REPLACEMENTS {
+            out.push(Replacement { heard, write });
+        }
+    }
+    out
+}
+
+fn parse_chord_value(value: &Value) -> Option<Option<String>> {
+    if value.is_null() {
+        return Some(None);
+    }
+    if let Some(arr) = value.as_array() {
+        let keys: Vec<String> = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        return Some(if keys.is_empty() {
+            None
+        } else {
+            Some(keys.join(","))
+        });
+    }
+    if let Some(s) = value.as_str() {
+        let trimmed = s.trim();
+        return Some(if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        });
+    }
+    None
+}
+
+/// One whole-phrase replacement applied to dictated text.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Replacement {
+    pub heard: String,
+    pub write: String,
+}
+
+impl Default for Replacement {
+    fn default() -> Self {
+        Self {
+            heard: String::new(),
+            write: String::new(),
+        }
+    }
+}
+
+pub const MAX_REPLACEMENTS: usize = 500;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -123,6 +206,48 @@ pub struct Settings {
     #[serde(default = "Profile::music_default")]
     pub music_profile: Profile,
     pub model_unload_secs: u64,
+    // --- text cleanup & output ---
+    pub cleanup_enabled: bool,
+    pub remove_filler_words: bool,
+    pub spoken_formatting: bool,
+    pub fix_casing: bool,
+    pub replacements: Vec<Replacement>,
+    pub append_trailing_space: bool,
+    pub auto_submit: bool,
+    // --- paste behaviour ---
+    /// "ctrl_v" (default) or "shift_insert".
+    pub paste_method: String,
+    /// Put the previous clipboard text back after pasting instead of keeping
+    /// the transcript on the clipboard.
+    pub restore_clipboard: bool,
+    /// Milliseconds to wait after focusing the target window before pasting.
+    pub paste_delay_ms: u64,
+    /// Press this key after pasting when `auto_submit` is on: "enter" or "ctrl_enter".
+    pub submit_key: String,
+    // --- shortcuts ---
+    /// "toggle", "hold" (push-to-talk) or "hold_or_toggle".
+    pub shortcut_mode: String,
+    pub hold_threshold_ms: u64,
+    pub paste_last_hotkey: Option<String>,
+    pub cancel_hotkey: Option<String>,
+    // --- audio capture ---
+    pub vad_enabled: bool,
+    pub long_form_chunking: bool,
+    /// Keep the microphone stream open so recording starts instantly and the
+    /// first syllable is not clipped (adds a short pre-roll buffer).
+    pub keep_mic_warm: bool,
+    // --- onboarding ---
+    pub onboarding_completed: bool,
+    // --- history ---
+    pub history_limit: u64,
+    /// 0 = keep forever.
+    pub history_retention_days: u64,
+    pub keep_recordings: bool,
+    // --- model downloads ---
+    /// Optional Hugging Face mirror base URL (empty = huggingface.co).
+    pub hf_mirror: String,
+    /// Optional HTTP proxy URL for model downloads (e.g. http://127.0.0.1:7890).
+    pub http_proxy: String,
 }
 
 impl Default for Settings {
@@ -135,10 +260,10 @@ impl Default for Settings {
             hotkey_chord: None,
             gpu_acceleration: true,
             audio_device: -1,
-            language: "en".into(),
+            language: "auto".into(),
             start_on_boot: false,
             model_dir: None,
-            settings_rev: 1,
+            settings_rev: 2,
             temperature: v.temperature,
             no_speech_threshold: v.no_speech_threshold,
             log_prob_threshold: v.log_prob_threshold,
@@ -148,6 +273,30 @@ impl Default for Settings {
             voice_profile: Profile::voice_default(),
             music_profile: Profile::music_default(),
             model_unload_secs: 300,
+            cleanup_enabled: true,
+            remove_filler_words: true,
+            spoken_formatting: false,
+            fix_casing: true,
+            replacements: Vec::new(),
+            append_trailing_space: false,
+            auto_submit: false,
+            paste_method: "ctrl_v".into(),
+            restore_clipboard: false,
+            paste_delay_ms: 80,
+            submit_key: "enter".into(),
+            shortcut_mode: "toggle".into(),
+            hold_threshold_ms: 300,
+            paste_last_hotkey: Some("ControlLeft,AltLeft,KeyV".into()),
+            cancel_hotkey: None,
+            vad_enabled: true,
+            long_form_chunking: true,
+            keep_mic_warm: false,
+            onboarding_completed: false,
+            history_limit: 200,
+            history_retention_days: 0,
+            keep_recordings: false,
+            hf_mirror: String::new(),
+            http_proxy: String::new(),
         }
     }
 }
@@ -163,6 +312,12 @@ impl Settings {
         if s.settings_rev == 0 {
             s.audio_device = -1;
             s.settings_rev = 1;
+        }
+        // Rev 2 adds the first-run onboarding. Existing installs already know
+        // the app, so only fresh installs (no settings file) see the wizard.
+        if s.settings_rev < 2 {
+            s.onboarding_completed = true;
+            s.settings_rev = 2;
         }
         s.sanitize();
         s
@@ -185,14 +340,12 @@ impl Settings {
             .take()
             .map(|h| h.trim().to_string())
             .filter(|h| !h.is_empty());
-        self.hotkey_chord = self
-            .hotkey_chord
-            .take()
-            .map(|c| c.trim().to_string())
-            .filter(|c| !c.is_empty());
+        self.hotkey_chord = clean_chord(self.hotkey_chord.take());
+        self.paste_last_hotkey = clean_chord(self.paste_last_hotkey.take());
+        self.cancel_hotkey = clean_chord(self.cancel_hotkey.take());
         self.language = self.language.trim().to_string();
         if self.language.is_empty() {
-            self.language = "en".into();
+            self.language = "auto".into();
         }
         self.model_dir = self
             .model_dir
@@ -202,6 +355,32 @@ impl Settings {
         if self.theme != "light" {
             self.theme = "dark".into();
         }
+        if self.paste_method != "shift_insert" {
+            self.paste_method = "ctrl_v".into();
+        }
+        if self.submit_key != "ctrl_enter" {
+            self.submit_key = "enter".into();
+        }
+        self.paste_delay_ms = self.paste_delay_ms.min(2000);
+        self.hf_mirror = clean_http_url(&self.hf_mirror);
+        self.http_proxy = self.http_proxy.trim().to_string();
+        if !self.http_proxy.is_empty()
+            && !self.http_proxy.starts_with("http://")
+            && !self.http_proxy.starts_with("https://")
+            && !self.http_proxy.starts_with("socks5://")
+            && !self.http_proxy.starts_with("socks5h://")
+        {
+            self.http_proxy = String::new();
+        }
+        if !matches!(self.shortcut_mode.as_str(), "hold" | "hold_or_toggle") {
+            self.shortcut_mode = "toggle".into();
+        }
+        self.hold_threshold_ms = self.hold_threshold_ms.clamp(100, 2000);
+        self.history_limit = self.history_limit.clamp(10, 5000);
+        if self.history_retention_days > 3650 {
+            self.history_retention_days = 0;
+        }
+        self.replacements = sanitize_replacements(std::mem::take(&mut self.replacements));
         self.model_unload_secs = self.model_unload_secs.min(86_400);
         self.voice_profile.clamp();
         self.music_profile.clamp();
@@ -369,31 +548,152 @@ pub fn apply_flat_setting(settings: &mut Settings, key: &str, value: &Value) -> 
                 settings.gpu_acceleration = b;
             }
         }
-        "hotkey_chord" => {
-            if let Some(arr) = value.as_array() {
-                let keys: Vec<String> = arr
-                    .iter()
-                    .filter_map(|v| v.as_str())
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                settings.hotkey_chord = if keys.is_empty() {
-                    None
-                } else {
-                    Some(keys.join(","))
-                };
-            } else if let Some(s) = value.as_str() {
-                let trimmed = s.trim();
-                settings.hotkey_chord = if trimmed.is_empty() {
-                    None
-                } else {
-                    Some(trimmed.to_string())
-                };
-            } else if value.is_null() {
-                settings.hotkey_chord = None;
-            } else {
-                return false;
+        "hotkey_chord" => match parse_chord_value(value) {
+            Some(v) => settings.hotkey_chord = v,
+            None => return false,
+        },
+        "paste_last_hotkey" => match parse_chord_value(value) {
+            Some(v) => settings.paste_last_hotkey = v,
+            None => return false,
+        },
+        "cancel_hotkey" => match parse_chord_value(value) {
+            Some(v) => settings.cancel_hotkey = v,
+            None => return false,
+        },
+        "cleanup_enabled" => {
+            if let Some(b) = value.as_bool() {
+                settings.cleanup_enabled = b;
             }
+        }
+        "remove_filler_words" => {
+            if let Some(b) = value.as_bool() {
+                settings.remove_filler_words = b;
+            }
+        }
+        "spoken_formatting" => {
+            if let Some(b) = value.as_bool() {
+                settings.spoken_formatting = b;
+            }
+        }
+        "fix_casing" => {
+            if let Some(b) = value.as_bool() {
+                settings.fix_casing = b;
+            }
+        }
+        "append_trailing_space" => {
+            if let Some(b) = value.as_bool() {
+                settings.append_trailing_space = b;
+            }
+        }
+        "auto_submit" => {
+            if let Some(b) = value.as_bool() {
+                settings.auto_submit = b;
+            }
+        }
+        "paste_method" => {
+            if let Some(s) = value.as_str() {
+                settings.paste_method = if s == "shift_insert" {
+                    "shift_insert".into()
+                } else {
+                    "ctrl_v".into()
+                };
+            }
+        }
+        "restore_clipboard" => {
+            if let Some(b) = value.as_bool() {
+                settings.restore_clipboard = b;
+            }
+        }
+        "paste_delay_ms" => {
+            if let Some(n) = value.as_u64() {
+                settings.paste_delay_ms = n;
+            }
+        }
+        "submit_key" => {
+            if let Some(s) = value.as_str() {
+                settings.submit_key = if s == "ctrl_enter" { "ctrl_enter".into() } else { "enter".into() };
+            }
+        }
+        "hf_mirror" => {
+            if let Some(s) = value.as_str() {
+                settings.hf_mirror = s.to_string();
+            }
+        }
+        "http_proxy" => {
+            if let Some(s) = value.as_str() {
+                settings.http_proxy = s.to_string();
+            }
+        }
+        "shortcut_mode" => {
+            if let Some(s) = value.as_str() {
+                settings.shortcut_mode = match s {
+                    "hold" => "hold".into(),
+                    "hold_or_toggle" => "hold_or_toggle".into(),
+                    _ => "toggle".into(),
+                };
+            }
+        }
+        "hold_threshold_ms" => {
+            if let Some(n) = value.as_u64() {
+                settings.hold_threshold_ms = n;
+            }
+        }
+        "vad_enabled" => {
+            if let Some(b) = value.as_bool() {
+                settings.vad_enabled = b;
+            }
+        }
+        "long_form_chunking" => {
+            if let Some(b) = value.as_bool() {
+                settings.long_form_chunking = b;
+            }
+        }
+        "keep_mic_warm" => {
+            if let Some(b) = value.as_bool() {
+                settings.keep_mic_warm = b;
+            }
+        }
+        "onboarding_completed" => {
+            if let Some(b) = value.as_bool() {
+                settings.onboarding_completed = b;
+            }
+        }
+        "history_limit" => {
+            if let Some(n) = value.as_u64() {
+                settings.history_limit = n;
+            } else if let Some(n) = value.as_i64() {
+                settings.history_limit = n.max(0) as u64;
+            }
+        }
+        "history_retention_days" => {
+            if let Some(n) = value.as_u64() {
+                settings.history_retention_days = n;
+            } else if let Some(n) = value.as_i64() {
+                settings.history_retention_days = n.max(0) as u64;
+            }
+        }
+        "keep_recordings" => {
+            if let Some(b) = value.as_bool() {
+                settings.keep_recordings = b;
+            }
+        }
+        "replacements" => {
+            let Some(arr) = value.as_array() else {
+                return false;
+            };
+            let mut list = Vec::new();
+            for item in arr {
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
+                let heard = obj.get("heard").and_then(|v| v.as_str()).unwrap_or("");
+                let write = obj.get("write").and_then(|v| v.as_str()).unwrap_or("");
+                list.push(Replacement {
+                    heard: heard.to_string(),
+                    write: write.to_string(),
+                });
+            }
+            settings.replacements = sanitize_replacements(list);
         }
         _ => return false,
     }
@@ -442,9 +742,28 @@ mod tests {
         fs::write(&path, r#"{"audio_device": 0, "settings_rev": 0}"#).unwrap();
         let s = Settings::load_from(&path);
         assert_eq!(s.audio_device, -1);
-        assert_eq!(s.settings_rev, 1);
+        assert_eq!(s.settings_rev, 2);
+        assert!(s.onboarding_completed, "existing installs skip onboarding");
         assert!(s.gpu_acceleration);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fresh_install_needs_onboarding() {
+        let dir = std::env::temp_dir().join(format!("wwf-test-{}", uuid::Uuid::new_v4()));
+        let path = dir.join("settings.json");
+        let s = Settings::load_from(&path);
+        assert!(!s.onboarding_completed);
+        assert_eq!(s.language, "auto");
+        assert_eq!(s.settings_rev, 2);
+        assert_eq!(s.paste_last_hotkey.as_deref(), Some("ControlLeft,AltLeft,KeyV"));
+        assert_eq!(s.shortcut_mode, "toggle");
+        assert!(s.cleanup_enabled);
+        assert!(s.remove_filler_words);
+        assert!(!s.spoken_formatting);
+        assert!(s.vad_enabled);
+        assert!(s.long_form_chunking);
+        assert_eq!(s.history_limit, 200);
     }
 
     #[test]
@@ -512,11 +831,77 @@ mod tests {
         s.hotkey_chord = Some("  ".into());
         s.model_dir = Some("  ".into());
         s.sanitize();
-        assert_eq!(s.language, "en");
+        assert_eq!(s.language, "auto");
         assert_eq!(s.hotwords, None);
         assert_eq!(s.voice_profile.hotwords.as_deref(), Some("hello"));
         assert_eq!(s.hotkey_chord, None);
         assert_eq!(s.model_dir, None);
+    }
+
+    #[test]
+    fn new_behavior_settings_are_normalized() {
+        let mut s = Settings::default();
+        assert!(apply_flat_setting(&mut s, "shortcut_mode", &json!("hold")));
+        assert_eq!(s.shortcut_mode, "hold");
+        apply_flat_setting(&mut s, "shortcut_mode", &json!("bogus"));
+        assert_eq!(s.shortcut_mode, "toggle");
+        apply_flat_setting(&mut s, "hold_threshold_ms", &json!(5));
+        assert_eq!(s.hold_threshold_ms, 100);
+        apply_flat_setting(&mut s, "hold_threshold_ms", &json!(99999));
+        assert_eq!(s.hold_threshold_ms, 2000);
+        apply_flat_setting(&mut s, "paste_method", &json!("shift_insert"));
+        assert_eq!(s.paste_method, "shift_insert");
+        apply_flat_setting(&mut s, "paste_method", &json!("other"));
+        assert_eq!(s.paste_method, "ctrl_v");
+        apply_flat_setting(&mut s, "history_limit", &json!(3));
+        assert_eq!(s.history_limit, 10);
+        apply_flat_setting(&mut s, "history_limit", &json!(999999));
+        assert_eq!(s.history_limit, 5000);
+        assert!(apply_flat_setting(&mut s, "cancel_hotkey", &json!("ControlLeft,KeyQ")));
+        assert_eq!(s.cancel_hotkey.as_deref(), Some("ControlLeft,KeyQ"));
+        assert!(apply_flat_setting(&mut s, "cancel_hotkey", &json!(null)));
+        assert_eq!(s.cancel_hotkey, None);
+    }
+
+    #[test]
+    fn network_and_submit_settings_are_normalized() {
+        let mut s = Settings::default();
+        apply_flat_setting(&mut s, "submit_key", &json!("ctrl_enter"));
+        assert_eq!(s.submit_key, "ctrl_enter");
+        apply_flat_setting(&mut s, "submit_key", &json!("tab"));
+        assert_eq!(s.submit_key, "enter");
+        apply_flat_setting(&mut s, "paste_delay_ms", &json!(9999));
+        assert_eq!(s.paste_delay_ms, 2000);
+        apply_flat_setting(&mut s, "hf_mirror", &json!("https://hf-mirror.com/"));
+        assert_eq!(s.hf_mirror, "https://hf-mirror.com");
+        apply_flat_setting(&mut s, "hf_mirror", &json!("not-a-url"));
+        assert_eq!(s.hf_mirror, "");
+        apply_flat_setting(&mut s, "http_proxy", &json!("http://127.0.0.1:7890"));
+        assert_eq!(s.http_proxy, "http://127.0.0.1:7890");
+        apply_flat_setting(&mut s, "http_proxy", &json!("ftp://bad"));
+        assert_eq!(s.http_proxy, "");
+    }
+
+    #[test]
+    fn replacements_are_cleaned_and_deduped() {
+        let mut s = Settings::default();
+        assert!(apply_flat_setting(
+            &mut s,
+            "replacements",
+            &json!([
+                {"heard": "  jet   hub ", "write": "GitHub"},
+                {"heard": "", "write": "ignored"},
+                {"heard": "Jet Hub", "write": "GitHub.com"},
+                {"heard": "um", "write": ""},
+                {"heard": "line\nbreak", "write": "a\nb"}
+            ])
+        ));
+        assert_eq!(s.replacements.len(), 3);
+        assert_eq!(s.replacements[0].heard, "jet hub");
+        assert_eq!(s.replacements[0].write, "GitHub.com");
+        assert_eq!(s.replacements[1].heard, "um");
+        assert_eq!(s.replacements[1].write, "");
+        assert_eq!(s.replacements[2].write, "a b");
     }
 
     #[test]

@@ -33,13 +33,16 @@ No audio, transcript, or telemetry is ever sent off your device.
 |---|---|
 | 🔒 **100% offline** | Speech recognition runs in-process with Whisper. No account, no API key, no network at inference time. |
 | ⚡ **GPU acceleration** | Runs the speech model on your graphics card via CUDA (NVIDIA) or Vulkan (AMD / Intel / NVIDIA), with automatic CPU fallback. Toggle it in Settings → System. |
-| 🎙️ **Live dictation** | Press a global hotkey anywhere in Windows and speak — text is transcribed and pasted into the focused app. |
+| 🎙️ **Live dictation** | Press a global hotkey anywhere in Windows and speak — text is transcribed and pasted into the focused app. Toggle, hold-to-talk, or hold-or-tap modes; extra Paste Last and Cancel shortcuts. |
+| 🧹 **Text cleanup & vocabulary** | Removes filler words, applies spoken punctuation ("comma", "new line"), fixes English capitalisation, and learns your word replacements. Optional trailing space and auto-submit. |
 | 📁 **File transcription** | Drop in audio or video files (WAV, MP3, FLAC, OGG, M4A, AAC, AIFF, MP4, MKV, MOV, M4V) with progress and cancel. |
 | 🎵 **Song lyrics** | The Music tab splits vocals from the music with a local MDX-Net model (ONNX Runtime, no PyTorch) and then transcribes the lyrics. |
 | 📱 **Phone mic** | Turn your phone into a wireless microphone over your local network — scan a QR code, no app install needed. |
-| 🧠 **Multiple models** | Whisper (Tiny to Large V3) plus Parakeet, Moonshine, Canary and SenseVoice families (GGUF Q8_0) — the same catalog Handy offers — downloaded from Hugging Face with checksum checks. |
+| 🧠 **Multiple models** | Whisper (Tiny to Large V3) plus Parakeet, Moonshine, Canary and SenseVoice families (GGUF Q8_0) — the same catalog Handy offers — downloaded from Hugging Face with checksum checks, resumable downloads, mirror/proxy support, Verify / Repair, and custom GGUF import. |
+| 🎚️ **Smart capture** | Silence is trimmed (VAD), long recordings are split at pauses, and an optional warm microphone keeps a short pre-roll so the first word is not clipped. |
+| 🚀 **First-run setup** | A short wizard checks your microphone, picks your language, and recommends the best model for your computer. |
 | 🌙 **Low idle memory** | The model unloads after a set idle time and reloads on the next use. |
-| ✍️ **Captures** | Every transcription is saved to a searchable history. Copy, edit, or remove them. |
+| ✍️ **Captures** | Every transcription is saved to a searchable, paginated history with starred favourites, optional saved audio playback, retention limits, and edit/copy/delete. |
 | 🎨 **Clean desktop UI** | GPUI Kit components, deep sidebar with a raised panel, restrained charcoal accent with a single blue highlight, and a small floating status pill, in dark and light themes. |
 
 ## How it works

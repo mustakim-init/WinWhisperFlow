@@ -36,6 +36,27 @@ pub enum DictateTab {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotkeyField {
+    Main,
+    PasteLast,
+    Cancel,
+}
+
+impl HotkeyField {
+    pub fn setting_key(self) -> &'static str {
+        match self {
+            HotkeyField::Main => "hotkey_chord",
+            HotkeyField::PasteLast => "paste_last_hotkey",
+            HotkeyField::Cancel => "cancel_hotkey",
+        }
+    }
+
+    pub fn is_main(self) -> bool {
+        matches!(self, HotkeyField::Main)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
     General,
     Audio,
@@ -264,7 +285,26 @@ pub struct AppView {
     pub(crate) confirm_delete_model: Option<String>,
     pub(crate) confirm_clear_history: bool,
     pub(crate) hotkey_capture: bool,
+    pub(crate) hotkey_capture_field: HotkeyField,
     pub(crate) hotkey_capture_display: String,
+    pub(crate) captures_page: usize,
+    pub(crate) captures_starred_only: bool,
+    pub(crate) editing_capture: bool,
+    pub(crate) capture_edit_input: Entity<TextInput>,
+    pub(crate) verify_results: HashMap<String, (bool, String)>,
+    pub(crate) onboarding_step: usize,
+    pub(crate) onboarding_lang: String,
+    pub(crate) mic_test_running: bool,
+    pub(crate) mic_test_level: f32,
+    pub(crate) mic_test_peak: f32,
+    pub(crate) mic_test_text: String,
+    pub(crate) mic_test_message: String,
+    pub(crate) rep_heard_input: Entity<TextInput>,
+    pub(crate) rep_write_input: Entity<TextInput>,
+    pub(crate) hf_mirror_input: Entity<TextInput>,
+    pub(crate) hf_mirror_synced: String,
+    pub(crate) http_proxy_input: Entity<TextInput>,
+    pub(crate) http_proxy_synced: String,
     pub(crate) update_notes_open: bool,
     pub(crate) overlay: Option<Entity<OverlayView>>,
     pub(crate) overlay_mode: OverlayMode,
@@ -298,11 +338,26 @@ impl AppView {
         let initial_hotwords = settings.hotwords.clone().unwrap_or_default();
         hotwords_input.update(cx, |i, cx| i.set_text(&initial_hotwords, cx));
         let edit_input = cx.new(|cx| TextInput::new(cx, "Your transcription appears here. You can edit it."));
+        let capture_edit_input = cx.new(|cx| TextInput::new(cx, "Edit capture text..."));
+        let rep_heard_input = cx.new(|cx| TextInput::new(cx, "When I say... (e.g. jet hub)"));
+        let rep_write_input = cx.new(|cx| TextInput::new(cx, "Write... (e.g. GitHub)"));
+        let initial_mirror = settings.hf_mirror.clone();
+        let hf_mirror_input = cx.new(|cx| TextInput::new(cx, "Default (https://huggingface.co)"));
+        hf_mirror_input.update(cx, |i, cx| i.set_text(&initial_mirror, cx));
+        let initial_proxy = settings.http_proxy.clone();
+        let http_proxy_input = cx.new(|cx| TextInput::new(cx, "Optional, e.g. http://127.0.0.1:7890"));
+        http_proxy_input.update(cx, |i, cx| i.set_text(&initial_proxy, cx));
+        let onboarding_lang = settings.language.clone();
 
         let hk_svc = svc.clone();
-        hotkey::install_hotkey(
-            settings.hotkey_chord.as_deref(),
-            Arc::new(move || hk_svc.toggle_listening()),
+        hotkey::install_hotkeys(
+            hotkey::HotkeyConfig {
+                main: settings.hotkey_chord.clone(),
+                paste_last: settings.paste_last_hotkey.clone(),
+                cancel: settings.cancel_hotkey.clone(),
+            },
+            Arc::new(move |action| hk_svc.handle_hotkey_action(action)),
+            svc.recording_flag(),
         );
 
         let view = Self {
@@ -352,7 +407,26 @@ impl AppView {
             confirm_delete_model: None,
             confirm_clear_history: false,
             hotkey_capture: false,
+            hotkey_capture_field: HotkeyField::Main,
             hotkey_capture_display: String::new(),
+            captures_page: 0,
+            captures_starred_only: false,
+            editing_capture: false,
+            capture_edit_input,
+            verify_results: HashMap::new(),
+            onboarding_step: 0,
+            onboarding_lang,
+            mic_test_running: false,
+            mic_test_level: 0.0,
+            mic_test_peak: 0.0,
+            mic_test_text: String::new(),
+            mic_test_message: String::new(),
+            rep_heard_input,
+            rep_write_input,
+            hf_mirror_input,
+            hf_mirror_synced: initial_mirror,
+            http_proxy_input,
+            http_proxy_synced: initial_proxy,
             update_notes_open: false,
             overlay,
             overlay_mode: OverlayMode::Hidden,
@@ -387,7 +461,9 @@ impl AppView {
             // updated below on every tick.
             let needs_render = match &ev {
                 AppEvent::AudioLevel(_) => {
-                    self.view == View::Dictate && self.dictation_tab == DictateTab::Voice
+                    (self.view == View::Dictate && self.dictation_tab == DictateTab::Voice)
+                        || self.mic_test_running
+                        || (!self.settings.onboarding_completed && self.onboarding_step == 1)
                 }
                 _ => true,
             };
@@ -406,6 +482,25 @@ impl AppView {
 
         if self.search_input.read(cx).content() != self.search_query.as_str() {
             self.search_query = self.search_input.read(cx).content().to_string();
+            self.captures_page = 0;
+            changed = true;
+        }
+
+        let mirror_content = self.hf_mirror_input.read(cx).content().to_string();
+        if mirror_content != self.hf_mirror_synced {
+            self.hf_mirror_synced = mirror_content.clone();
+            self.svc.set_setting("hf_mirror", &json!(mirror_content));
+            self.settings = self.svc.settings();
+            self.settings_rev_seen = self.svc.settings_revision();
+            changed = true;
+        }
+
+        let proxy_content = self.http_proxy_input.read(cx).content().to_string();
+        if proxy_content != self.http_proxy_synced {
+            self.http_proxy_synced = proxy_content.clone();
+            self.svc.set_setting("http_proxy", &json!(proxy_content));
+            self.settings = self.svc.settings();
+            self.settings_rev_seen = self.svc.settings_revision();
             changed = true;
         }
 
@@ -508,7 +603,7 @@ impl AppView {
                 self.model_state = ms;
             }
             AppEvent::Download(p) => {
-                if p.status == "done" || p.status == "error" {
+                if p.status == "done" || p.status == "error" || p.status == "cancelled" {
                     self.downloads.remove(&p.composite);
                 } else {
                     self.downloads.insert(p.composite.clone(), p);
@@ -517,10 +612,41 @@ impl AppView {
             AppEvent::Listening { listening, source } => {
                 if source == "mic" {
                     self.listening = listening;
+                } else if source == "mic_test" {
+                    self.mic_test_running = listening;
+                    if !listening {
+                        self.mic_test_level = 0.0;
+                    }
                 }
             }
             AppEvent::AudioLevel(level) => {
                 self.audio_level = level;
+                if self.mic_test_running {
+                    self.mic_test_level = level;
+                }
+            }
+            AppEvent::MicTestResult { peak_level, text } => {
+                self.mic_test_running = false;
+                self.mic_test_level = 0.0;
+                self.mic_test_peak = peak_level;
+                if peak_level < 0.003 {
+                    self.mic_test_message =
+                        "We couldn't hear anything. Speak a little louder, move closer to the mic, or pick another microphone.".into();
+                    self.mic_test_text.clear();
+                } else {
+                    self.mic_test_message = format!(
+                        "Microphone is working! Peak loudness: {:.0}%.",
+                        (peak_level * 100.0).min(100.0)
+                    );
+                    self.mic_test_text = text.unwrap_or_default();
+                }
+            }
+            AppEvent::ModelVerified {
+                model,
+                ok,
+                message,
+            } => {
+                self.verify_results.insert(model, (ok, message));
             }
             AppEvent::Transcribing(b) => {
                 self.transcribing = b;
@@ -541,12 +667,10 @@ impl AppView {
             AppEvent::History(h) => {
                 self.history = h;
                 if let Some(sel) = &self.selected_capture {
-                    let exists = self
-                        .history
-                        .iter()
-                        .any(|e| format!("{}|{}", e.ts, e.text) == *sel);
+                    let exists = self.history.iter().any(|e| &e.ts == sel);
                     if !exists {
                         self.selected_capture = None;
+                        self.editing_capture = false;
                     }
                 }
             }
@@ -638,7 +762,29 @@ impl AppView {
     pub fn reload_settings(&mut self, cx: &mut Context<Self>) {
         self.settings = self.svc.settings();
         self.settings_rev_seen = self.svc.settings_revision();
+        let mirror = self.settings.hf_mirror.clone();
+        self.hf_mirror_synced = mirror.clone();
+        self.hf_mirror_input.update(cx, |i, cx| i.set_text(&mirror, cx));
+        let proxy = self.settings.http_proxy.clone();
+        self.http_proxy_synced = proxy.clone();
+        self.http_proxy_input.update(cx, |i, cx| i.set_text(&proxy, cx));
         self.apply_theme(cx);
+        cx.notify();
+    }
+
+    pub fn begin_hotkey_capture(&mut self, field: HotkeyField, window: &mut Window, cx: &mut Context<Self>) {
+        self.hotkey_capture = true;
+        self.hotkey_capture_field = field;
+        self.hotkey_capture_display = "Press a key combination...".into();
+        hotkey::set_capture_paused(true);
+        window.focus(&self.focus_handle, cx);
+        cx.notify();
+    }
+
+    pub fn end_hotkey_capture(&mut self, cx: &mut Context<Self>) {
+        self.hotkey_capture = false;
+        self.hotkey_capture_display.clear();
+        hotkey::set_capture_paused(false);
         cx.notify();
     }
 
@@ -667,10 +813,16 @@ impl AppView {
         if !self.hotkey_capture {
             return;
         }
+        let field = self.hotkey_capture_field;
         let key = event.keystroke.key.as_str();
         if key == "escape" {
-            self.hotkey_capture = false;
-            cx.notify();
+            self.end_hotkey_capture(cx);
+            return;
+        }
+        if (key == "backspace" || key == "delete") && !field.is_main() {
+            self.end_hotkey_capture(cx);
+            self.svc.set_setting(field.setting_key(), &Value::Null);
+            self.reload_settings(cx);
             return;
         }
         let m = &event.keystroke.modifiers;
@@ -697,10 +849,31 @@ impl AppView {
             return;
         }
         if let Some(csv) = chord_from_keystroke(&event.keystroke) {
-            self.hotkey_capture = false;
-            self.hotkey_capture_display.clear();
-            self.svc.set_setting("hotkey_chord", &json!(csv));
+            let overlaps_other = match field {
+                HotkeyField::Main => {
+                    self.settings.paste_last_hotkey.as_deref() == Some(csv.as_str())
+                        || self.settings.cancel_hotkey.as_deref() == Some(csv.as_str())
+                }
+                HotkeyField::PasteLast => {
+                    self.settings.hotkey_chord.as_deref() == Some(csv.as_str())
+                        || self.settings.cancel_hotkey.as_deref() == Some(csv.as_str())
+                }
+                HotkeyField::Cancel => {
+                    self.settings.hotkey_chord.as_deref() == Some(csv.as_str())
+                        || self.settings.paste_last_hotkey.as_deref() == Some(csv.as_str())
+                }
+            };
+            self.end_hotkey_capture(cx);
+            self.svc.set_setting(field.setting_key(), &json!(csv));
             self.reload_settings(cx);
+            if overlaps_other {
+                self.push_local_toast(
+                    "Shortcuts overlap",
+                    "Two shortcuts use the same keys. One of them may not trigger — pick a different combination.",
+                    "warning",
+                    cx,
+                );
+            }
         } else {
             self.hotkey_capture_display = "Use Ctrl, Alt, or Win with a letter, digit, or F-key".into();
             cx.notify();
@@ -1259,6 +1432,9 @@ impl Render for AppView {
             .child(panel);
         if let Some(o) = overlay {
             root = root.child(o);
+        }
+        if !self.settings.onboarding_completed {
+            root = root.child(self.render_onboarding(cx));
         }
         if let Some(t) = toasts {
             root = root.child(t);

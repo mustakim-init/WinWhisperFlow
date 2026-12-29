@@ -74,6 +74,14 @@ pub fn history_path() -> PathBuf {
     app_data_root().join("history.json")
 }
 
+pub fn recordings_dir() -> PathBuf {
+    app_data_root().join("recordings")
+}
+
+pub fn custom_models_path() -> PathBuf {
+    app_data_root().join("custom_models.json")
+}
+
 pub fn default_models_root() -> PathBuf {
     app_data_root().join("models")
 }

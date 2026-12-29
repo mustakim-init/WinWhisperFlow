@@ -23,6 +23,10 @@ WinWhisper Flow's window is organized into a few main areas, accessible from the
 
 You can also click the big mic button on the Dictate page to start and stop.
 
+In **Settings → General → Shortcuts** you can switch between **Toggle**, **Hold to talk** (record while you hold the keys), and **Hold or tap**, and set extra shortcuts for **Paste last dictation** (`Ctrl + Alt + V`) and **Cancel recording** (`Esc` works while recording too). **Paste and clipboard** lets you choose Ctrl+V or Shift+Insert, keep your clipboard unchanged, add a trailing space, and press Enter after pasting.
+
+In **Settings → Transcription** you can turn on text cleanup (filler words, spoken punctuation, English capitalisation) and add **word replacements** for names the model gets wrong.
+
 **Tips for best accuracy:**
 - Use a decent microphone and reduce background noise where possible.
 - Speak at a natural pace — pausing briefly between sentences helps the model punctuate correctly.
@@ -57,10 +61,12 @@ The separator runs on the CPU and takes roughly as long as the song itself. Resu
 
 Every dictation — from your microphone, your phone, or a file — is saved to **Captures**:
 
-- **Search** your transcript history by text.
-- **Copy** any past transcript with one click.
-- **Delete** entries you no longer need, or **Clear all**.
+- **Search** your transcript history by text, or turn on **Starred only**.
+- **Star** (favorite) important captures — they are never removed by limits, retention, or Clear all.
+- **Copy**, **edit**, **play audio** (when recordings are saved), or **delete** entries.
+- Pages of 40 entries keep long histories fast.
 - Each entry shows its **source** (mic, phone, or file) and the date so you can tell them apart.
+- In **Settings → Captures** you can set the maximum number of captures, automatic deletion after 7/30/90 days, and whether to save audio recordings.
 
 History is stored locally only — see [Privacy & Security](privacy-and-security.md).
 

@@ -1,4 +1,5 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,11 +9,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const TARGET_RATE: u32 = 16000;
+/// Pre-roll kept in memory while the warm microphone is idle (750 ms at 16 kHz).
+const WARM_RING_CAP: usize = 12_000;
 
 pub enum AudioCommand {
     ListDevices(Sender<(Vec<String>, Option<String>)>),
     Start {
         device_index: i32,
+        warm: bool,
         level_cb: Arc<dyn Fn(f32) + Send + Sync>,
         reply: Sender<Result<(), String>>,
     },
@@ -20,6 +24,11 @@ pub enum AudioCommand {
         reply: Sender<Option<PathBuf>>,
     },
     Cancel {
+        reply: Sender<()>,
+    },
+    SetWarm {
+        enabled: bool,
+        device_index: i32,
         reply: Sender<()>,
     },
 }
@@ -55,16 +64,46 @@ impl AudioHandle {
     }
 
     pub fn start(&self, device_index: i32, level_cb: Arc<dyn Fn(f32) + Send + Sync>) -> Result<(), String> {
+        self.start_mode(device_index, false, level_cb)
+    }
+
+    /// Open the microphone. With `warm` enabled, an already-open microphone is
+    /// reused instantly and the pre-roll buffer from just before the hotkey is
+    /// included so the first syllable is never clipped.
+    pub fn start_mode(
+        &self,
+        device_index: i32,
+        warm: bool,
+        level_cb: Arc<dyn Fn(f32) + Send + Sync>,
+    ) -> Result<(), String> {
         let (tx, rx) = mpsc::channel();
         self.tx
             .send(AudioCommand::Start {
                 device_index,
+                warm,
                 level_cb,
                 reply: tx,
             })
             .map_err(|_| "Audio thread not running".to_string())?;
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .map_err(|_| "Audio start timed out".to_string())?
+    }
+
+    /// Turn the background warm-microphone stream on or off. Blocking until the
+    /// audio thread has applied the change (or timed out).
+    pub fn set_warm(&self, enabled: bool, device_index: i32) {
+        let (tx, rx) = mpsc::channel();
+        if self
+            .tx
+            .send(AudioCommand::SetWarm {
+                enabled,
+                device_index,
+                reply: tx,
+            })
+            .is_ok()
+        {
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(5));
+        }
     }
 
     pub fn stop(&self) -> Option<PathBuf> {
@@ -87,6 +126,36 @@ struct ActiveCapture {
     wav_path: PathBuf,
 }
 
+struct WarmShared {
+    ring: VecDeque<i16>,
+    live: Option<Vec<i16>>,
+    level_cb: Option<Arc<dyn Fn(f32) + Send + Sync>>,
+}
+
+struct WarmCapture {
+    stream: cpal::Stream,
+    shared: Arc<Mutex<WarmShared>>,
+    wav_path: PathBuf,
+    device_index: i32,
+}
+
+fn ring_push(ring: &mut VecDeque<i16>, samples: &[i16], cap: usize) {
+    for &s in samples {
+        if ring.len() >= cap {
+            ring.pop_front();
+        }
+        ring.push_back(s);
+    }
+}
+
+fn ring_snapshot(ring: &VecDeque<i16>) -> Vec<i16> {
+    ring.iter().copied().collect()
+}
+
+fn new_temp_wav() -> PathBuf {
+    std::env::temp_dir().join(format!("winwhisper-{}.wav", uuid::Uuid::new_v4().simple()))
+}
+
 fn default_input_name() -> Option<String> {
     let host = cpal::default_host();
     host.default_input_device().and_then(|d| d.name().ok())
@@ -106,77 +175,157 @@ fn list_input_names() -> Vec<String> {
     names
 }
 
+fn drop_non_warm(active: &mut Option<ActiveCapture>) {
+    if let Some(a) = active.take() {
+        let _ = a.stream.pause();
+        drop(a.stream);
+        let _ = std::fs::remove_file(&a.wav_path);
+    }
+}
+
+fn drop_warm(warm: &mut Option<WarmCapture>) {
+    if let Some(w) = warm.take() {
+        let _ = w.stream.pause();
+        drop(w.stream);
+        let _ = std::fs::remove_file(&w.wav_path);
+    }
+}
+
 fn audio_thread(rx: Receiver<AudioCommand>) {
     let mut active: Option<ActiveCapture> = None;
+    let mut warm: Option<WarmCapture> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
             AudioCommand::ListDevices(reply) => {
                 let _ = reply.send((list_input_names(), default_input_name()));
             }
+            AudioCommand::SetWarm {
+                enabled,
+                device_index,
+                reply,
+            } => {
+                if !enabled {
+                    drop_warm(&mut warm);
+                } else if warm.as_ref().map(|w| w.device_index) != Some(device_index) {
+                    drop_warm(&mut warm);
+                    match open_warm_stream(device_index) {
+                        Ok(w) => warm = Some(w),
+                        Err(e) => crate::paths::log_line(&format!("[audio] warm mic could not start: {e}")),
+                    }
+                }
+                let _ = reply.send(());
+            }
             AudioCommand::Start {
                 device_index,
+                warm: want_warm,
                 level_cb,
                 reply,
             } => {
-                if let Some(a) = active.take() {
-                    let _ = a.stream.pause();
-                    drop(a.stream);
-                    let _ = std::fs::remove_file(&a.wav_path);
-                }
-                match start_capture(device_index, level_cb) {
-                    Ok(cap) => {
-                        active = Some(cap);
+                drop_non_warm(&mut active);
+                if want_warm {
+                    if warm.as_ref().map(|w| w.device_index) != Some(device_index) {
+                        drop_warm(&mut warm);
+                    }
+                    if warm.is_none() {
+                        match open_warm_stream(device_index) {
+                            Ok(w) => warm = Some(w),
+                            Err(e) => {
+                                let _ = reply.send(Err(e));
+                                continue;
+                            }
+                        }
+                    }
+                    if let Some(w) = warm.as_mut() {
+                        if let Ok(mut sh) = w.shared.lock() {
+                            let seed = ring_snapshot(&sh.ring);
+                            sh.ring.clear();
+                            sh.live = Some(seed);
+                            sh.level_cb = Some(level_cb);
+                        }
+                        w.wav_path = new_temp_wav();
                         let _ = reply.send(Ok(()));
                     }
-                    Err(e) => {
-                        let _ = reply.send(Err(e));
+                } else {
+                    match start_capture(device_index, level_cb) {
+                        Ok(cap) => {
+                            active = Some(cap);
+                            let _ = reply.send(Ok(()));
+                        }
+                        Err(e) => {
+                            let _ = reply.send(Err(e));
+                        }
                     }
                 }
             }
             AudioCommand::Stop { reply } => {
-                let Some(cap) = active.take() else {
-                    let _ = reply.send(None);
-                    continue;
-                };
-                let _ = cap.stream.pause();
-                drop(cap.stream);
-                let samples = cap.buffer.lock().map(|b| b.clone()).unwrap_or_default();
-                if samples.is_empty() {
-                    let _ = std::fs::remove_file(&cap.wav_path);
-                    let _ = reply.send(None);
-                } else {
-                    match write_wav(&cap.wav_path, &samples, TARGET_RATE) {
-                        Ok(()) => {
-                            let _ = reply.send(Some(cap.wav_path));
-                        }
-                        Err(_) => {
-                            let _ = std::fs::remove_file(&cap.wav_path);
-                            let _ = reply.send(None);
-                        }
-                    }
-                }
-            }
-            AudioCommand::Cancel { reply } => {
                 if let Some(cap) = active.take() {
                     let _ = cap.stream.pause();
                     drop(cap.stream);
-                    let _ = std::fs::remove_file(&cap.wav_path);
+                    let samples = cap.buffer.lock().map(|b| b.clone()).unwrap_or_default();
+                    if samples.is_empty() {
+                        let _ = std::fs::remove_file(&cap.wav_path);
+                        let _ = reply.send(None);
+                    } else {
+                        match write_wav(&cap.wav_path, &samples, TARGET_RATE) {
+                            Ok(()) => {
+                                let _ = reply.send(Some(cap.wav_path));
+                            }
+                            Err(_) => {
+                                let _ = std::fs::remove_file(&cap.wav_path);
+                                let _ = reply.send(None);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if let Some(w) = warm.as_mut() {
+                    let samples = match w.shared.lock() {
+                        Ok(mut sh) => {
+                            sh.level_cb = None;
+                            sh.live.take()
+                        }
+                        Err(_) => None,
+                    };
+                    match samples {
+                        Some(buf) if !buf.is_empty() => {
+                            match write_wav(&w.wav_path, &buf, TARGET_RATE) {
+                                Ok(()) => {
+                                    let _ = reply.send(Some(w.wav_path.clone()));
+                                }
+                                Err(_) => {
+                                    let _ = std::fs::remove_file(&w.wav_path);
+                                    let _ = reply.send(None);
+                                }
+                            }
+                        }
+                        _ => {
+                            let _ = reply.send(None);
+                        }
+                    }
+                    continue;
+                }
+                let _ = reply.send(None);
+            }
+            AudioCommand::Cancel { reply } => {
+                drop_non_warm(&mut active);
+                if let Some(w) = warm.as_ref() {
+                    if let Ok(mut sh) = w.shared.lock() {
+                        sh.live = None;
+                        sh.level_cb = None;
+                    }
+                    let _ = std::fs::remove_file(&w.wav_path);
                 }
                 let _ = reply.send(());
             }
         }
     }
-    if let Some(cap) = active.take() {
-        let _ = cap.stream.pause();
-        drop(cap.stream);
-        let _ = std::fs::remove_file(&cap.wav_path);
-    }
+    drop_non_warm(&mut active);
+    drop_warm(&mut warm);
 }
 
-fn start_capture(
+fn open_input_device(
     device_index: i32,
-    level_cb: Arc<dyn Fn(f32) + Send + Sync>,
-) -> Result<ActiveCapture, String> {
+) -> Result<(cpal::Device, cpal::StreamConfig, u32, usize, cpal::SampleFormat), String> {
     let host = cpal::default_host();
     // A negative index means "System default": ask the OS for the default
     // recording device instead of guessing a position in the device list.
@@ -207,18 +356,26 @@ fn start_capture(
     let channels = supported.channels() as usize;
     let sample_format = supported.sample_format();
     let config: cpal::StreamConfig = supported.into();
+    Ok((device, config, input_rate, channels, sample_format))
+}
 
-    let buffer: Arc<Mutex<Vec<i16>>> =
-        Arc::new(Mutex::new(Vec::with_capacity(input_rate as usize * 2)));
-
+fn build_resampled_stream<F>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    input_rate: u32,
+    channels: usize,
+    sample_format: cpal::SampleFormat,
+    mut sink: F,
+) -> Result<cpal::Stream, String>
+where
+    F: FnMut(&[f32], f32) + Send + 'static,
+{
     let err_fn = |err| {
         crate::paths::log_line(&format!("[audio] stream error: {err}"));
     };
 
     macro_rules! input_stream {
         ($ty:ty, $convert:expr) => {{
-            let buf = buffer.clone();
-            let cb = level_cb.clone();
             let mut resampler = Resampler::new(input_rate, TARGET_RATE);
             let mut mono: Vec<f32> = Vec::new();
             let mut out: Vec<f32> = Vec::new();
@@ -226,18 +383,17 @@ fn start_capture(
             let convert = $convert;
             device
                 .build_input_stream(
-                    &config,
+                    config,
                     move |data: &[$ty], _| {
                         converted.clear();
                         converted.extend(data.iter().map(|&s| convert(s)));
-                        process_f32(
+                        emit_chunk(
                             &converted,
                             channels,
-                            &buf,
                             &mut resampler,
                             &mut mono,
                             &mut out,
-                            &cb,
+                            &mut sink,
                         );
                     },
                     err_fn,
@@ -249,24 +405,14 @@ fn start_capture(
 
     let stream = match sample_format {
         cpal::SampleFormat::F32 => {
-            let buf = buffer.clone();
-            let cb = level_cb.clone();
             let mut resampler = Resampler::new(input_rate, TARGET_RATE);
             let mut mono: Vec<f32> = Vec::new();
             let mut out: Vec<f32> = Vec::new();
             device
                 .build_input_stream(
-                    &config,
+                    config,
                     move |data: &[f32], _| {
-                        process_f32(
-                            data,
-                            channels,
-                            &buf,
-                            &mut resampler,
-                            &mut mono,
-                            &mut out,
-                            &cb,
-                        );
+                        emit_chunk(data, channels, &mut resampler, &mut mono, &mut out, &mut sink);
                     },
                     err_fn,
                     None,
@@ -275,9 +421,7 @@ fn start_capture(
         }
         cpal::SampleFormat::F64 => input_stream!(f64, |s: f64| s as f32),
         cpal::SampleFormat::I16 => input_stream!(i16, |s: i16| s as f32 / 32768.0),
-        cpal::SampleFormat::I32 => {
-            input_stream!(i32, |s: i32| s as f32 / 2_147_483_648.0)
-        }
+        cpal::SampleFormat::I32 => input_stream!(i32, |s: i32| s as f32 / 2_147_483_648.0),
         cpal::SampleFormat::I64 => {
             input_stream!(i64, |s: i64| (s as f64 / 9_223_372_036_854_775_808.0) as f32)
         }
@@ -294,28 +438,103 @@ fn start_capture(
         cpal::SampleFormat::U8 => input_stream!(u8, |s: u8| (s as f32 - 128.0) / 128.0),
         other => return Err(format!("Unsupported microphone sample format: {other:?}")),
     };
+    Ok(stream)
+}
 
+fn start_capture(
+    device_index: i32,
+    level_cb: Arc<dyn Fn(f32) + Send + Sync>,
+) -> Result<ActiveCapture, String> {
+    let (device, config, input_rate, channels, sample_format) = open_input_device(device_index)?;
+    let buffer: Arc<Mutex<Vec<i16>>> =
+        Arc::new(Mutex::new(Vec::with_capacity(input_rate as usize * 2)));
+    let buf = buffer.clone();
+    let stream = build_resampled_stream(
+        &device,
+        &config,
+        input_rate,
+        channels,
+        sample_format,
+        move |out: &[f32], level: f32| {
+            level_cb(level);
+            if out.is_empty() {
+                return;
+            }
+            if let Ok(mut b) = buf.lock() {
+                b.reserve(out.len());
+                for &s in out {
+                    b.push((s.clamp(-1.0, 1.0) * 32767.0) as i16);
+                }
+            }
+        },
+    )?;
     stream
         .play()
         .map_err(|e| format!("Could not start microphone: {e}"))?;
-
-    let wav_path = std::env::temp_dir().join(format!("winwhisper-{}.wav", uuid::Uuid::new_v4().simple()));
     Ok(ActiveCapture {
         stream,
         buffer,
-        wav_path,
+        wav_path: new_temp_wav(),
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn process_f32(
+fn open_warm_stream(device_index: i32) -> Result<WarmCapture, String> {
+    let (device, config, input_rate, channels, sample_format) = open_input_device(device_index)?;
+    let shared = Arc::new(Mutex::new(WarmShared {
+        ring: VecDeque::with_capacity(WARM_RING_CAP),
+        live: None,
+        level_cb: None,
+    }));
+    let sink_shared = shared.clone();
+    let mut pcm16: Vec<i16> = Vec::new();
+    let stream = build_resampled_stream(
+        &device,
+        &config,
+        input_rate,
+        channels,
+        sample_format,
+        move |out: &[f32], level: f32| {
+            let cb = {
+                let Ok(mut sh) = sink_shared.lock() else {
+                    return;
+                };
+                if !out.is_empty() {
+                    pcm16.clear();
+                    pcm16.extend(out.iter().map(|&s| (s.clamp(-1.0, 1.0) * 32767.0) as i16));
+                    ring_push(&mut sh.ring, &pcm16, WARM_RING_CAP);
+                    if let Some(live) = sh.live.as_mut() {
+                        live.extend_from_slice(&pcm16);
+                    }
+                }
+                if sh.live.is_some() {
+                    sh.level_cb.clone()
+                } else {
+                    None
+                }
+            };
+            if let Some(cb) = cb {
+                cb(level);
+            }
+        },
+    )?;
+    stream
+        .play()
+        .map_err(|e| format!("Could not start warm microphone: {e}"))?;
+    Ok(WarmCapture {
+        stream,
+        shared,
+        wav_path: new_temp_wav(),
+        device_index,
+    })
+}
+
+fn emit_chunk<F: FnMut(&[f32], f32)>(
     data: &[f32],
     channels: usize,
-    buffer: &Arc<Mutex<Vec<i16>>>,
     resampler: &mut Resampler,
     mono: &mut Vec<f32>,
     out: &mut Vec<f32>,
-    level_cb: &Arc<dyn Fn(f32) + Send + Sync>,
+    sink: &mut F,
 ) {
     if data.is_empty() || channels == 0 {
         return;
@@ -334,18 +553,9 @@ fn process_f32(
     }
     let rms = (sum_sq / mono.len() as f32).sqrt();
     let level = (rms * 4.0).clamp(0.0, 1.0);
-    level_cb(level);
-
     out.clear();
     resampler.process_into(mono, out);
-    if !out.is_empty() {
-        if let Ok(mut b) = buffer.lock() {
-            b.reserve(out.len());
-            for &s in out.iter() {
-                b.push((s.clamp(-1.0, 1.0) * 32767.0) as i16);
-            }
-        }
-    }
+    sink(out, level);
 }
 
 /// Streaming sample-rate converter. When downsampling, a windowed-sinc
@@ -536,6 +746,31 @@ mod tests {
         assert_eq!(bytes.len(), 44 + samples.len() * 2);
         assert_eq!(wav_duration_secs(&path), 0.1);
         let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn warm_ring_keeps_only_the_latest_samples() {
+        let mut ring = VecDeque::new();
+        ring_push(&mut ring, &[1, 2, 3, 4, 5], 4);
+        assert_eq!(ring_snapshot(&ring), vec![2, 3, 4, 5]);
+        ring_push(&mut ring, &[6, 7], 4);
+        assert_eq!(ring_snapshot(&ring), vec![4, 5, 6, 7]);
+    }
+
+    #[test]
+    fn emit_chunk_downmixes_and_reports_level() {
+        let mut resampler = Resampler::new(16000, 16000);
+        let mut mono = Vec::new();
+        let mut out = Vec::new();
+        let mut got_level = 0.0f32;
+        let mut got_len = 0usize;
+        let stereo = vec![0.5f32, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5, -0.5];
+        emit_chunk(&stereo, 2, &mut resampler, &mut mono, &mut out, &mut |o, l| {
+            got_level = l;
+            got_len = o.len();
+        });
+        assert_eq!(got_len, 4);
+        assert!(got_level > 0.5, "level {got_level}");
     }
 
     #[test]

@@ -2,7 +2,8 @@ use gpui::{div, prelude::*, px, rgb, ClickEvent, Context, Div, FontWeight};
 use serde_json::json;
 
 use super::app::{
-    format_hotkey, language_cycle_value, language_label, AppView, SettingsTab, LANGUAGES,
+    format_hotkey, language_cycle_value, language_label, AppView, HotkeyField, SettingsTab,
+    LANGUAGES,
 };
 use super::theme::Palette;
 use super::widgets::{self, badge_soft, BtnKind};
@@ -32,6 +33,144 @@ impl AppView {
             desc,
             p,
             widgets::toggle_switch(format!("toggle-{setting_key}"), current, p, on_click),
+        )
+    }
+
+    fn render_option_group(
+        &mut self,
+        key: &'static str,
+        options: Vec<(String, serde_json::Value)>,
+        current: &serde_json::Value,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let mut group = div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .p(px(3.))
+            .rounded_lg()
+            .bg(rgb(p.card))
+            .border_1()
+            .border_color(rgb(p.border));
+        for (i, (label, val)) in options.into_iter().enumerate() {
+            let active = &val == current;
+            let bg = if active { p.accent } else { p.secondary };
+            let fg = if active { p.accent_fg } else { p.muted_fg };
+            let value = val.clone();
+            group = group.child(
+                div()
+                    .id(format!("opt-{key}-{i}"))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(28.))
+                    .px_3()
+                    .rounded_md()
+                    .bg(rgb(bg))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(fg))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.set_global_setting(key, value.clone(), cx);
+                    }))
+                    .child(label),
+            );
+        }
+        group
+    }
+
+    fn render_hotkey_field(
+        &mut self,
+        field: HotkeyField,
+        title: &'static str,
+        desc: &'static str,
+        value: Option<String>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let capturing = self.hotkey_capture && self.hotkey_capture_field == field;
+        let value_text = if capturing {
+            self.hotkey_capture_display.clone()
+        } else {
+            match field {
+                HotkeyField::Main => format_hotkey(value.as_deref()),
+                _ => crate::hotkey::optional_chord_display(value.as_deref()),
+            }
+        };
+        let mut controls = div().flex().items_center().gap_2();
+        if capturing {
+            controls = controls.child(widgets::small_btn(
+                format!("hotkey-cancel-{title}"),
+                "Cancel",
+                BtnKind::Ghost,
+                p,
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.end_hotkey_capture(cx);
+                }),
+            ));
+        } else {
+            controls = controls.child(widgets::small_btn(
+                format!("hotkey-change-{title}"),
+                if field.is_main() { "Change hotkey" } else { "Set shortcut" },
+                BtnKind::Secondary,
+                p,
+                cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.begin_hotkey_capture(field, window, cx);
+                }),
+            ));
+            if field.is_main() {
+                controls = controls.child(widgets::small_btn(
+                    "hotkey-reset",
+                    "Reset",
+                    BtnKind::Ghost,
+                    p,
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.set_global_setting(
+                            "hotkey_chord",
+                            json!(crate::hotkey::default_chord_string()),
+                            cx,
+                        );
+                    }),
+                ));
+            } else if value.is_some() {
+                let key = field.setting_key();
+                controls = controls.child(widgets::small_btn(
+                    format!("hotkey-clear-{title}"),
+                    "Clear",
+                    BtnKind::Ghost,
+                    p,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.set_global_setting(key, serde_json::Value::Null, cx);
+                    }),
+                ));
+            }
+        }
+        let field_box = div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(34.))
+            .px_4()
+            .rounded_md()
+            .bg(rgb(p.secondary))
+            .border_1()
+            .border_color(rgb(if capturing { p.accent } else { p.border }))
+            .text_size(px(12.5))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(p.fg))
+            .child(value_text);
+        widgets::row_setting(
+            title,
+            desc,
+            p,
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(field_box)
+                .child(controls),
         )
     }
 
@@ -165,91 +304,156 @@ impl AppView {
                 .child(self.render_unload_row(p, cx)),
         );
 
-        let hotkey_value = if self.hotkey_capture {
-            self.hotkey_capture_display.clone()
-        } else {
-            format_hotkey(self.settings.hotkey_chord.as_deref())
-        };
+        let mode_now = json!(self.settings.shortcut_mode);
+        let threshold_now = json!(self.settings.hold_threshold_ms);
         let capturing = self.hotkey_capture;
-        let mut hotkey_controls = div().flex().items_center().gap_2();
-        if capturing {
-            hotkey_controls = hotkey_controls.child(widgets::small_btn(
-                "hotkey-cancel",
-                "Cancel",
-                BtnKind::Ghost,
-                p,
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.hotkey_capture = false;
-                    this.hotkey_capture_display.clear();
-                    cx.notify();
-                }),
-            ));
-        } else {
-            hotkey_controls = hotkey_controls
-                .child(widgets::small_btn(
-                    "hotkey-change",
-                    "Change hotkey",
-                    BtnKind::Secondary,
-                    p,
-                    cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.hotkey_capture = true;
-                        this.hotkey_capture_display = "Press a key combination...".into();
-                        window.focus(&this.focus_handle, cx);
-                        cx.notify();
-                    }),
-                ))
-                .child(widgets::small_btn(
-                    "hotkey-reset",
-                    "Reset",
-                    BtnKind::Ghost,
-                    p,
-                    cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.set_global_setting(
-                            "hotkey_chord",
-                            json!(crate::hotkey::default_chord_string()),
-                            cx,
-                        );
-                    }),
-                ));
-        }
-        let mut hotkey_card = widgets::card(p)
-            .child(widgets::section_title("Dictation hotkey", p))
+        let mut shortcuts_card = widgets::card(p)
+            .child(widgets::section_title("Shortcuts", p))
             .child(widgets::text(
-                "Press this shortcut anywhere to start or stop dictation.",
+                "Use these shortcuts in any app.",
                 12.5,
                 p.muted_fg,
             ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .h(px(38.))
-                            .px_4()
-                            .rounded_md()
-                            .bg(rgb(p.secondary))
-                            .border_1()
-                            .border_color(rgb(if capturing { p.accent } else { p.border }))
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(p.fg))
-                            .child(hotkey_value),
-                    )
-                    .child(hotkey_controls),
-            );
+            .child(self.render_hotkey_field(
+                HotkeyField::Main,
+                "Dictation",
+                "Start or stop recording your voice.",
+                self.settings.hotkey_chord.clone(),
+                p,
+                cx,
+            ))
+            .child(widgets::divider(p))
+            .child(self.render_hotkey_field(
+                HotkeyField::PasteLast,
+                "Paste last dictation",
+                "Pastes your most recent capture into the app you are using now.",
+                self.settings.paste_last_hotkey.clone(),
+                p,
+                cx,
+            ))
+            .child(widgets::divider(p))
+            .child(self.render_hotkey_field(
+                HotkeyField::Cancel,
+                "Cancel recording",
+                "Throw away the current recording without transcribing. Esc works while recording too.",
+                self.settings.cancel_hotkey.clone(),
+                p,
+                cx,
+            ))
+            .child(widgets::divider(p))
+            .child(widgets::row_setting(
+                "Shortcut behaviour",
+                "Toggle: press once to start, press again to stop. Hold to talk: record only while you hold the keys. Hold or tap: do both.",
+                p,
+                self.render_option_group(
+                    "shortcut_mode",
+                    vec![
+                        ("Toggle".into(), json!("toggle")),
+                        ("Hold to talk".into(), json!("hold")),
+                        ("Hold or tap".into(), json!("hold_or_toggle")),
+                    ],
+                    &mode_now,
+                    p,
+                    cx,
+                ),
+            ))
+            .child(widgets::divider(p))
+            .child(widgets::row_setting(
+                "Hold threshold",
+                "How long you must hold the keys before releasing stops the recording (in Hold or tap mode).",
+                p,
+                self.render_option_group(
+                    "hold_threshold_ms",
+                    vec![
+                        ("200 ms".into(), json!(200)),
+                        ("300 ms".into(), json!(300)),
+                        ("500 ms".into(), json!(500)),
+                    ],
+                    &threshold_now,
+                    p,
+                    cx,
+                ),
+            ));
         if capturing {
-            hotkey_card = hotkey_card.child(widgets::text(
-                "Hold Ctrl, Alt, or Win together with a letter, digit, or F-key. Press Esc to cancel.",
+            shortcuts_card = shortcuts_card.child(widgets::text(
+                "Hold Ctrl, Alt, or Win together with a letter, digit, or F-key. Press Esc to cancel. Backspace clears optional shortcuts.",
                 12.0,
                 p.accent,
             ));
         }
-        col = col.child(hotkey_card);
+        col = col.child(shortcuts_card);
+
+        let paste_method_now = json!(self.settings.paste_method);
+        let submit_key_now = json!(self.settings.submit_key);
+        let paste_delay_now = json!(self.settings.paste_delay_ms);
+        col = col.child(
+            widgets::card(p)
+                .child(widgets::section_title("Paste and clipboard", p))
+                .child(widgets::row_setting(
+                    "Paste method",
+                    "How the transcript is typed into the other app. Try Shift+Insert if Ctrl+V does not work in that app.",
+                    p,
+                    self.render_option_group(
+                        "paste_method",
+                        vec![
+                            ("Ctrl+V".into(), json!("ctrl_v")),
+                            ("Shift+Insert".into(), json!("shift_insert")),
+                        ],
+                        &paste_method_now,
+                        p,
+                        cx,
+                    ),
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "restore_clipboard",
+                    "Keep my clipboard unchanged",
+                    "Put your previous clipboard text back after pasting instead of leaving the transcript on it.",
+                    self.settings.restore_clipboard,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "auto_submit",
+                    "Press a key after pasting",
+                    "Automatically send Enter (or Ctrl+Enter) after the text is typed. Handy for chat boxes and search bars.",
+                    self.settings.auto_submit,
+                    p,
+                    cx,
+                ))
+                .child(widgets::row_setting(
+                    "Submit key",
+                    "Which key to press after pasting when automatic send is on.",
+                    p,
+                    self.render_option_group(
+                        "submit_key",
+                        vec![
+                            ("Enter".into(), json!("enter")),
+                            ("Ctrl+Enter".into(), json!("ctrl_enter")),
+                        ],
+                        &submit_key_now,
+                        p,
+                        cx,
+                    ),
+                ))
+                .child(widgets::row_setting(
+                    "Paste delay",
+                    "A small pause after switching to the other app before pasting. Increase it if text lands in the wrong place.",
+                    p,
+                    self.render_option_group(
+                        "paste_delay_ms",
+                        vec![
+                            ("Fast".into(), json!(40)),
+                            ("Normal".into(), json!(80)),
+                            ("Slow".into(), json!(200)),
+                        ],
+                        &paste_delay_now,
+                        p,
+                        cx,
+                    ),
+                )),
+        );
 
         col = col.child(self.render_updates_card(p, cx));
 
@@ -450,6 +654,83 @@ impl AppView {
         card
     }
 
+    fn render_capture_options(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let level = self.mic_test_level.clamp(0.0, 1.0);
+        let mut test_card = widgets::card(p)
+            .child(widgets::section_title("Capture options", p))
+            .child(self.settings_toggle_row(
+                "vad_enabled",
+                "Trim silence and shorten pauses",
+                "Removes long quiet gaps before transcription. This makes recordings faster and stops the model from inventing text in silence.",
+                self.settings.vad_enabled,
+                p,
+                cx,
+            ))
+            .child(widgets::divider(p))
+            .child(self.settings_toggle_row(
+                "long_form_chunking",
+                "Split long recordings at pauses",
+                "Records longer than about 30 seconds are cut at quiet moments and transcribed in parts. This keeps accuracy steady for long notes.",
+                self.settings.long_form_chunking,
+                p,
+                cx,
+            ))
+            .child(widgets::divider(p))
+            .child(self.settings_toggle_row(
+                "keep_mic_warm",
+                "Keep microphone warm",
+                "Keeps the microphone open so recording starts instantly and keeps a tiny buffer before you press the shortcut, so the first word is not clipped. Uses a little more power.",
+                self.settings.keep_mic_warm,
+                p,
+                cx,
+            ));
+        test_card = test_card.child(widgets::divider(p)).child(
+            widgets::row_setting(
+                "Test your microphone",
+                "Record a short test. It is never pasted or saved to Captures.",
+                p,
+                if self.mic_test_running {
+                    widgets::small_btn(
+                        "audio-mic-test-stop",
+                        "Stop test",
+                        BtnKind::Secondary,
+                        p,
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.svc.stop_mic_test();
+                            this.mic_test_running = false;
+                            cx.notify();
+                        }),
+                    )
+                } else {
+                    widgets::small_btn(
+                        "audio-mic-test-start",
+                        "Test microphone",
+                        BtnKind::Secondary,
+                        p,
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.mic_test_message.clear();
+                            this.mic_test_text.clear();
+                            this.mic_test_peak = 0.0;
+                            this.mic_test_running = true;
+                            this.svc.start_mic_test();
+                            cx.notify();
+                        }),
+                    )
+                },
+            ),
+        );
+        if self.mic_test_running {
+            test_card = test_card.child(widgets::progress_bar(level, p));
+        }
+        if !self.mic_test_message.is_empty() {
+            test_card = test_card.child(widgets::text(self.mic_test_message.clone(), 12.0, p.muted_fg));
+        }
+        if !self.mic_test_text.is_empty() {
+            test_card = test_card.child(widgets::kv("Heard", self.mic_test_text.clone(), p));
+        }
+        test_card
+    }
+
     fn render_audio(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let mut col = div().flex().flex_col().gap_4().w_full();
         let selected = self.settings.audio_device;
@@ -546,6 +827,7 @@ impl AppView {
                 )
                 .child(list),
         );
+        col = col.child(self.render_capture_options(p, cx));
         let _ = self.hardware;
         col
     }
@@ -605,6 +887,56 @@ impl AppView {
                 )),
         );
 
+        col = col.child(
+            widgets::card(p)
+                .child(widgets::section_title("Text cleanup", p))
+                .child(self.settings_toggle_row(
+                    "cleanup_enabled",
+                    "Clean up dictated text",
+                    "Master switch for the cleanup steps below. Turn it off to paste exactly what the speech model hears.",
+                    self.settings.cleanup_enabled,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "remove_filler_words",
+                    "Remove filler words",
+                    "Deletes \"um\", \"uh\" and similar sounds from English dictation.",
+                    self.settings.remove_filler_words,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "spoken_formatting",
+                    "Spoken punctuation and formatting",
+                    "Say words like \"comma\", \"period\", \"question mark\", \"new line\" or \"new paragraph\" to add punctuation and line breaks.",
+                    self.settings.spoken_formatting,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "fix_casing",
+                    "Fix English capitalisation",
+                    "Capitalises \"I\" and the first word of each sentence.",
+                    self.settings.fix_casing,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "append_trailing_space",
+                    "Add a space at the end",
+                    "Useful when you keep dictating one sentence after another and do not want words to stick together.",
+                    self.settings.append_trailing_space,
+                    p,
+                    cx,
+                )),
+        );
+
+        col = col.child(self.render_replacements_card(p, cx));
         col = col.child(self.render_tuning(p, cx));
 
         col = col.child(widgets::text(
@@ -613,6 +945,107 @@ impl AppView {
             p.muted_fg,
         ));
         col
+    }
+
+    fn render_replacements_card(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let list = self.settings.replacements.clone();
+        let mut card = widgets::card(p)
+            .child(widgets::section_title("Word replacements", p))
+            .child(widgets::text(
+                "Fix names and terms the speech model gets wrong. \"When I say\" is matched as a whole phrase and ignores capital letters.",
+                12.5,
+                p.muted_fg,
+            ));
+        if list.is_empty() {
+            card = card.child(widgets::text("No replacements yet.", 12.0, p.muted_fg));
+        }
+        for r in &list {
+            let heard = r.heard.clone();
+            let write = r.write.clone();
+            let heard_show = r.heard.clone();
+            let write_show = r.write.clone();
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .p_3()
+                    .rounded_md()
+                    .bg(rgb(p.secondary))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex_wrap()
+                            .child(widgets::text(heard_show, 12.5, p.muted_fg))
+                            .child(widgets::text("→", 12.5, p.muted_fg))
+                            .child(widgets::text(write_show, 12.5, p.fg)),
+                    )
+                    .child(widgets::small_btn(
+                        format!("rep-del-{heard}"),
+                        "Remove",
+                        BtnKind::DangerGhost,
+                        p,
+                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            let mut arr = Vec::new();
+                            for item in this.settings.replacements.clone() {
+                                if item.heard.eq_ignore_ascii_case(&heard)
+                                    && item.write == write
+                                {
+                                    continue;
+                                }
+                                arr.push(json!({"heard": item.heard, "write": item.write}));
+                            }
+                            this.set_global_setting("replacements", json!(arr), cx);
+                        }),
+                    )),
+            );
+        }
+        card = card
+            .child(widgets::divider(p))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w(px(0.)).child(self.rep_heard_input.clone()))
+                    .child(div().flex_1().min_w(px(0.)).child(self.rep_write_input.clone()))
+                    .child(widgets::small_btn(
+                        "rep-add",
+                        "Add",
+                        BtnKind::Primary,
+                        p,
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            let heard = this.rep_heard_input.read(cx).content().trim().to_string();
+                            let write = this.rep_write_input.read(cx).content().trim().to_string();
+                            if heard.is_empty() || write.is_empty() {
+                                this.push_local_toast(
+                                    "Fill both boxes",
+                                    "Type what you say and what should be written.",
+                                    "warning",
+                                    cx,
+                                );
+                                return;
+                            }
+                            let mut arr = Vec::new();
+                            for item in this.settings.replacements.clone() {
+                                if item.heard.eq_ignore_ascii_case(&heard) {
+                                    continue;
+                                }
+                                arr.push(json!({"heard": item.heard, "write": item.write}));
+                            }
+                            arr.push(json!({"heard": heard, "write": write}));
+                            this.rep_heard_input.update(cx, |i, cx| i.set_text("", cx));
+                            this.rep_write_input.update(cx, |i, cx| i.set_text("", cx));
+                            this.set_global_setting("replacements", json!(arr), cx);
+                        }),
+                    )),
+            );
+        card
     }
 
     fn render_captures_settings(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -631,16 +1064,67 @@ impl AppView {
                 .child(widgets::divider(p))
                 .child(widgets::row_setting(
                     "Keep captures",
-                    "WinWhisperFlow keeps the latest 100 transcriptions on this PC for quick reuse.",
+                    "WinWhisperFlow keeps your recent transcriptions on this PC for quick reuse. Starred captures are always kept.",
                     p,
                     badge_soft(format!("{} saved", self.history.len()), p.muted_fg),
                 ))
                 .child(widgets::divider(p))
-                .child(widgets::text(
-                    "Audio recordings are deleted right after transcription. Only the text is kept.",
-                    12.0,
-                    p.muted_fg,
-                )),
+                .child(widgets::row_setting(
+                    "Maximum captures",
+                    "How many recent items to keep. Starred items do not count toward this limit.",
+                    p,
+                    self.render_option_group(
+                        "history_limit",
+                        vec![
+                            ("50".into(), json!(50)),
+                            ("100".into(), json!(100)),
+                            ("200".into(), json!(200)),
+                            ("500".into(), json!(500)),
+                            ("1000".into(), json!(1000)),
+                        ],
+                        &json!(self.settings.history_limit),
+                        p,
+                        cx,
+                    ),
+                ))
+                .child(widgets::divider(p))
+                .child(widgets::row_setting(
+                    "Delete old captures after",
+                    "Old captures are removed automatically. Starred captures are never removed.",
+                    p,
+                    self.render_option_group(
+                        "history_retention_days",
+                        vec![
+                            ("Never".into(), json!(0)),
+                            ("7 days".into(), json!(7)),
+                            ("30 days".into(), json!(30)),
+                            ("90 days".into(), json!(90)),
+                        ],
+                        &json!(self.settings.history_retention_days),
+                        p,
+                        cx,
+                    ),
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "keep_recordings",
+                    "Save audio recordings",
+                    "Keep a copy of each dictation's audio so you can play it again from Captures. When off, recordings are deleted right after transcription.",
+                    self.settings.keep_recordings,
+                    p,
+                    cx,
+                ))
+                .child(
+                    div().flex().items_center().gap_2().child(widgets::small_btn(
+                        "settings-open-recordings",
+                        "Open recordings folder",
+                        BtnKind::Ghost,
+                        p,
+                        cx.listener(|this, _: &ClickEvent, _, _| {
+                            this.svc.open_directory("recordings");
+                        }),
+                    )),
+                ),
         );
 
         let mut clear_controls = div().flex().items_center().gap_2();
@@ -769,6 +1253,42 @@ impl AppView {
                 .child(path_box(models_dir, p))
                 .child(models_actions)
                 .child(widgets::text(format!("Default: {default_dir}"), 11.5, p.muted_fg)),
+        );
+
+        col = col.child(
+            widgets::card(p)
+                .child(widgets::section_title("Downloads", p))
+                .child(widgets::text(
+                    "Downloads can resume after a pause or network problem. If Hugging Face is slow or blocked in your region, set a mirror or a proxy below.",
+                    12.5,
+                    p.muted_fg,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(widgets::bold("Mirror address", 12.5, p.fg))
+                        .child(widgets::text(
+                            "Another site that hosts the same model files, like https://hf-mirror.com. Leave empty for the official Hugging Face site.",
+                            11.5,
+                            p.muted_fg,
+                        ))
+                        .child(self.hf_mirror_input.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(widgets::bold("Proxy", 12.5, p.fg))
+                        .child(widgets::text(
+                            "Optional web proxy for downloads, for example http://127.0.0.1:7890.",
+                            11.5,
+                            p.muted_fg,
+                        ))
+                        .child(self.http_proxy_input.clone()),
+                ),
         );
 
         col = col.child(

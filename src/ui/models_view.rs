@@ -22,7 +22,12 @@ impl AppView {
         if m.recommended && !m.loaded {
             badges = badges.child(badge_soft("Recommended", p.warning));
         }
-        badges = badges.child(badge_soft(m.family_label.clone(), p.info));
+        if m.custom {
+            badges = badges.child(badge_soft("Custom", p.info));
+        }
+        if !m.custom {
+            badges = badges.child(badge_soft(m.family_label.clone(), p.info));
+        }
         badges = badges.child(badge_soft(paths::format_bytes(m.size), p.muted_fg));
 
         let info_col = div()
@@ -80,7 +85,7 @@ impl AppView {
                 .child(widgets::progress_bar((pct / 100.0) as f32, p));
             let cancel_btn = widgets::small_btn(
                 format!("dl-cancel-{id}"),
-                "Cancel",
+                "Pause",
                 BtnKind::DangerGhost,
                 p,
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -108,6 +113,32 @@ impl AppView {
                     p,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.svc.load_model(&id_load);
+                        cx.notify();
+                    }),
+                ));
+            }
+            {
+                let id_verify = id.clone();
+                actions = actions.child(widgets::small_btn(
+                    format!("verify-{id}"),
+                    "Verify",
+                    BtnKind::Secondary,
+                    p,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.svc.verify_model(&id_verify);
+                        cx.notify();
+                    }),
+                ));
+            }
+            if !m.custom {
+                let id_repair = id.clone();
+                actions = actions.child(widgets::small_btn(
+                    format!("repair-{id}"),
+                    "Repair",
+                    BtnKind::Ghost,
+                    p,
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.svc.repair_model(&id_repair);
                         cx.notify();
                     }),
                 ));
@@ -175,7 +206,15 @@ impl AppView {
             .gap_4()
             .child(info_col)
             .child(actions);
-        widgets::card_tight(p).child(row)
+        let mut card = widgets::card_tight(p).child(row);
+        if let Some((ok, msg)) = self.verify_results.get(&id) {
+            card = card.child(widgets::text(
+                msg.clone(),
+                11.5,
+                if *ok { p.success } else { p.destructive },
+            ));
+        }
+        card
     }
 
     pub fn render_models(&mut self, cx: &mut Context<Self>) -> Div {
@@ -210,6 +249,53 @@ impl AppView {
                 );
             }
         }
+
+        // Language- and memory-aware suggestion.
+        let rec = crate::models::recommend_for_language(
+            &self.settings.language,
+            self.hardware.total_ram,
+        );
+        let rec_name = crate::models::display_name(rec.model_id);
+        let rec_row = all.iter().find(|m| m.name == rec.model_id);
+        let rec_downloaded = rec_row.map(|m| m.downloaded).unwrap_or(false);
+        let rec_loaded = rec_row.map(|m| m.loaded).unwrap_or(false);
+        let mut rec_card = widgets::card_tight(&p)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(widgets::bold(format!("Recommended: {rec_name}"), 13.5, p.fg))
+                    .when(rec_loaded, |d| d.child(badge_soft("Active", p.success)))
+                    .when(rec_downloaded && !rec_loaded, |d| d.child(badge_soft("Ready", p.accent))),
+            )
+            .child(widgets::text(rec.reason.clone(), 12.0, p.muted_fg));
+        if !rec_downloaded {
+            let id_dl = rec.model_id.to_string();
+            rec_card = rec_card.child(widgets::small_btn(
+                "models-rec-download",
+                "Download recommended",
+                BtnKind::Primary,
+                &p,
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.svc.download_model(&id_dl);
+                    cx.notify();
+                }),
+            ));
+        } else if !rec_loaded {
+            let id_load = rec.model_id.to_string();
+            rec_card = rec_card.child(widgets::small_btn(
+                "models-rec-load",
+                "Use this model",
+                BtnKind::Primary,
+                &p,
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.svc.load_model(&id_load);
+                    cx.notify();
+                }),
+            ));
+        }
+        col = col.child(rec_card);
 
         let store_path = paths::models_root().to_string_lossy().to_string();
         col = col.child(
@@ -263,6 +349,16 @@ impl AppView {
                                 }),
                             ))
                             .child(widgets::small_btn(
+                                "models-import-gguf",
+                                "Add GGUF file",
+                                BtnKind::Secondary,
+                                &p,
+                                cx.listener(|this, _: &ClickEvent, _, cx| {
+                                    this.svc.import_model_dialog();
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(widgets::small_btn(
                                 "models-refresh",
                                 "Refresh",
                                 BtnKind::Ghost,
@@ -286,7 +382,7 @@ impl AppView {
             ("sensevoice", "SenseVoice"),
         ];
         for (key, title) in families {
-            let group: Vec<&ModelInfo> = all.iter().filter(|m| m.family == key).collect();
+            let group: Vec<&ModelInfo> = all.iter().filter(|m| !m.custom && m.family == key).collect();
             if group.is_empty() {
                 continue;
             }
@@ -305,6 +401,22 @@ impl AppView {
                     .child(widgets::text(hint, 11.5, p.muted_fg)),
             );
             for m in group {
+                col = col.child(self.render_model_row(m, &p, cx));
+            }
+        }
+
+        let custom: Vec<&ModelInfo> = all.iter().filter(|m| m.custom).collect();
+        if !custom.is_empty() {
+            col = col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .pt_2()
+                    .child(widgets::section_title("Custom models", &p))
+                    .child(widgets::text("Imported GGUF files", 11.5, p.muted_fg)),
+            );
+            for m in custom {
                 col = col.child(self.render_model_row(m, &p, cx));
             }
         }
