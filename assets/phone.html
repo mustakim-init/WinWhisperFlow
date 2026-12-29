@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1,user-scalable=no'>
+<title>WinWhisper Flow</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#111;color:#eee;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:20px}
+h1{font-size:20px;margin:10px 0;color:#888}
+.btn{width:200px;height:200px;border-radius:50%;border:none;font-size:18px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:all .2s;margin:30px 0;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.btn.idle{background:#2a2a2a;color:#eee;border:3px solid #444}
+.btn.idle svg{width:64px;height:64px}
+.btn.idle:active{transform:scale(.95)}
+.btn.recording{background:#8b0000;color:#fff;border:3px solid #ff4444;animation:pulse 1s infinite}
+.btn.recording svg{width:42px;height:42px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,68,68,.4)}50%{box-shadow:0 0 0 30px rgba(255,68,68,0)}}
+.btn .label{font-size:14px;margin-top:8px}
+#status{font-size:14px;color:#aaa;margin:10px 0;min-height:20px}
+#result{width:100%;max-width:500px;margin-top:10px;padding:16px;background:#1a1a1a;border-radius:12px;font-size:16px;line-height:1.5;min-height:60px;white-space:pre-wrap;word-wrap:break-word;border:1px solid #333;color:#eee}
+#result.empty{color:#555}
+#error{color:#ff6b6b;font-size:14px;margin:10px 0;min-height:20px}
+</style></head><body>
+<h1>WinWhisper Flow</h1>
+<div id=status>Tap to record</div>
+<button class='btn idle' id=btn>
+<svg id=icon viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/></svg>
+<span class=label id=label>Tap to Record</span>
+</button>
+<div id=error></div>
+<div id=result class=empty>Transcription will appear here</div>
+<script>
+let stream, ctx, src, proc, pcmData = [], recording = false, busy = false;
+const btn = document.getElementById('btn'), statusEl = document.getElementById('status');
+const resultEl = document.getElementById('result'), errorEl = document.getElementById('error');
+const labelEl = document.getElementById('label'), iconEl = document.getElementById('icon');
+const MIC_SVG = '<rect x="9" y="2.5" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>';
+const STOP_SVG = '<rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/>';
+function setButton(kind, label) {
+    btn.className = 'btn ' + kind;
+    iconEl.innerHTML = kind === 'recording' ? STOP_SVG : MIC_SVG;
+    labelEl.textContent = label;
+}
+function releaseStream() {
+    try { src && src.disconnect(); } catch (e) {}
+    try { proc && proc.disconnect(); } catch (e) {}
+    try { stream && stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    try { ctx && ctx.close(); } catch (e) {}
+    stream = ctx = src = proc = null;
+}
+function cancelRecordingOnServer() {
+    try { fetch('/recording/cancel', { method: 'POST', keepalive: true }); } catch (e) {}
+}
+function getUserMedia(constraints) {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) return navigator.mediaDevices.getUserMedia(constraints);
+    return new Promise((resolve, reject) => {
+        const gum = navigator.getUserMedia || navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.msGetUserMedia;
+        if (!gum) { reject(new Error('getUserMedia not supported')); return; }
+        gum.call(navigator, constraints, resolve, reject);
+    });
+}
+btn.onclick = async () => {
+    if (busy) return;
+    if (recording) { await stopRecording(); return; }
+    try {
+        errorEl.textContent = '';
+        stream = await getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, sampleRate: 16000 } });
+        ctx = new (window.AudioContext || window.webkitAudioContext)();
+        if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+        src = ctx.createMediaStreamSource(stream);
+        pcmData = [];
+        proc = ctx.createScriptProcessor(4096, 1, 1);
+        proc.onaudioprocess = e => { pcmData.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+        src.connect(proc);
+        proc.connect(ctx.destination);
+        recording = true;
+        fetch('/recording', { method: 'POST' });
+        setButton('recording', 'Stop');
+        statusEl.textContent = 'Recording... tap Stop when done';
+        resultEl.textContent = '';
+        resultEl.className = '';
+    } catch (e) {
+        releaseStream();
+        recording = false;
+        errorEl.textContent = 'Mic error: ' + e.message;
+        setButton('idle', 'Tap to Record');
+    }
+};
+async function stopRecording() {
+    recording = false;
+    busy = true;
+    setButton('idle', 'Sending...');
+    statusEl.textContent = 'Processing audio...';
+    try {
+        const sampleRate = ctx ? ctx.sampleRate : 48000;
+        releaseStream();
+        const totalLen = pcmData.reduce((a, b) => a + b.length, 0);
+        if (totalLen === 0) {
+            cancelRecordingOnServer();
+            resultEl.textContent = 'No audio recorded';
+            resultEl.className = 'empty';
+            statusEl.textContent = 'Tap to record';
+            setButton('idle', 'Tap to Record');
+            return;
+        }
+        const all = new Float32Array(totalLen);
+        let off = 0;
+        for (const c of pcmData) { all.set(c, off); off += c.length; }
+        const buf = new ArrayBuffer(44 + all.length * 2), v = new DataView(buf);
+        v.setUint32(0, 0x46464952, true); v.setUint32(4, 36 + all.length * 2, true);
+        v.setUint32(8, 0x45564157, true); v.setUint32(12, 0x20746D66, true);
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sampleRate, true); v.setUint32(28, sampleRate * 2, true);
+        v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        v.setUint32(36, 0x61746164, true); v.setUint32(40, all.length * 2, true);
+        for (let i = 0; i < all.length; i++) {
+            const s = Math.max(-32768, Math.min(32767, Math.floor(all[i] * 32767)));
+            v.setInt16(44 + i * 2, s, true);
+        }
+        statusEl.textContent = 'Uploading...';
+        const resp = await fetch('audio', { method: 'POST', body: new Blob([buf], { type: 'audio/wav' }) });
+        if (!resp.ok) {
+            cancelRecordingOnServer();
+            resultEl.textContent = 'Server error';
+            statusEl.textContent = 'Error';
+            return;
+        }
+        const text = await resp.text();
+        resultEl.textContent = text || '(empty)';
+        statusEl.textContent = text ? 'Done' : 'No speech detected';
+    } catch (e) {
+        cancelRecordingOnServer();
+        errorEl.textContent = 'Error: ' + e.message;
+        statusEl.textContent = 'Error';
+    } finally {
+        busy = false;
+        if (!recording) setButton('idle', 'Tap to Record');
+    }
+}
+window.addEventListener('pagehide', () => { if (recording) cancelRecordingOnServer(); });
+</script></body></html>

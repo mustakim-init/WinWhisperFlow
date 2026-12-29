@@ -1,43 +1,37 @@
 # Troubleshooting
 
-## Setup fails or gets stuck
+## A model download fails
 
-The first-run setup downloads a local Python runtime and a starter model. If it fails:
+- **Check your internet connection** — downloading a model needs network access; normal use afterward does not.
+- **Check disk space** — models range from 44 MB (`Tiny`) to 1.6 GB (`Large V3`).
+- **Checksum mismatch** — the app verifies each download. If a file is damaged, it is deleted automatically; start the download again.
+- **Antivirus/endpoint protection** — some antivirus tools block writes to `%LOCALAPPDATA%\WinWhisperFlow`. Add an exclusion for that folder if needed.
+- If it still fails, check `%LOCALAPPDATA%\WinWhisperFlow\winwhisper.log` for the specific error and include it when [filing an issue](https://github.com/mustakim-init/WinWhisperFlow/issues/new).
 
-1. **Check your internet connection** — setup requires network access; normal use afterward does not.
-2. **Check disk space** — you need a few GB free for the runtime and model.
-3. **Antivirus/endpoint protection** — some antivirus tools quarantine or block the bundled Python interpreter or its downloaded packages. Temporarily allow WinWhisper Flow, or add an exclusion for `%LOCALAPPDATA%\WinWhisperFlow`.
-4. **Retry** — setup steps are individually re-runnable; restarting the app will resume from where it left off rather than starting over.
-5. If it still fails, check `%LOCALAPPDATA%\WinWhisperFlow\winwhisper.log` for the specific error and include it when [filing an issue](https://github.com/mustakim-init/WinWhisperFlow/issues/new).
+## No speech model
+
+If the header shows **No model**, open **Models** and download one. The app uses the best model already on disk at startup and reloads it when it is needed.
 
 ## Hotkey doesn't trigger recording
 
-- Confirm the hotkey shown in **Settings → Captures** matches what you're pressing.
+- Confirm the hotkey shown in **Settings → General → Dictation hotkey** matches what you're pressing.
 - Some hotkey combinations are intercepted by other apps (game overlays, other dictation/hotkey tools, remote-desktop clients) before they reach WinWhisper Flow. Try a different combination.
 - If you're using a remote desktop or virtual machine, global keyboard hooks may not pass through — this is a Windows limitation, not specific to WinWhisper Flow.
 - Restart the app — the hotkey hook is installed at startup.
 
-## GPU not detected / running on CPU unexpectedly
-
-- Open **Settings → Hardware** to see what WinWhisper Flow detected.
-- **NVIDIA users:** make sure you have a recent NVIDIA driver installed (CUDA support comes from the driver, not a separate CUDA toolkit install).
-- **AMD/Intel users:** DirectML acceleration requires a DirectX 12-capable GPU and an up-to-date graphics driver.
-- If you recently updated your graphics driver, restart WinWhisper Flow so hardware detection re-runs.
-- Running on CPU is not a bug — it's the automatic fallback when no compatible GPU is found. It just means transcription will be slower, especially with larger models.
-
 ## Transcription is slow
 
-- Try a smaller model (`tiny`/`base`/`small`) — see the [model comparison table](configuration.md#models).
-- Confirm you're actually using GPU acceleration if you have a compatible GPU (**Settings → Hardware**).
-- Very long files or high beam-size settings increase processing time — see [Configuration Reference](configuration.md#transcription-advanced-tuning).
-- Background CPU/GPU load from other apps (games, other AI tools) competes for the same resources.
+- Try a smaller model (`Tiny`/`Base`/`Small`) — see the [model comparison table](configuration.md#models).
+- Close other heavy apps; transcription uses up to 8 CPU threads unless GPU acceleration is available (Settings → System).
+- Very long files take longer. A short 10-second voice clip usually finishes in under a second with `Tiny` and a few seconds with larger models.
+- The speech model is unloaded after 5 minutes of quiet time to free memory (**Settings → General**). The next dictation reloads it, which adds a short delay.
 
 ## Transcription accuracy is poor
 
-- Try a larger model — `small` is a good baseline, but `medium`/`large-v3` are noticeably more accurate for accents, background noise, or technical vocabulary.
+- Try a larger model — `Small` is a good baseline, but `Medium`/`Turbo`/`Large V3` are noticeably more accurate for accents, background noise, or technical vocabulary.
 - Add frequently used names/jargon as **hotwords** (**Settings → Transcription**).
 - Reduce background noise and use a closer/better microphone if possible.
-- For music/lyrics, make sure you're using the dedicated music transcription mode, not standard dictation — see the [User Guide](user-guide.md#transcribing-music-or-vocals).
+- Set the language explicitly instead of Auto-detect if you always speak one language.
 
 ## Auto-paste doesn't work in a specific app
 
@@ -51,16 +45,17 @@ See the dedicated [Phone Mic Setup guide](phone-mic.md#troubleshooting) for conn
 
 ## App won't start / crashes on launch
 
-1. Make sure you're on Windows 11, build 19041 or newer.
-2. Make sure the **WebView2 Runtime** is installed (it ships with most modern Windows 11 installs, but you can install it manually from [Microsoft's WebView2 page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) if needed).
-3. Check `%LOCALAPPDATA%\WinWhisperFlow\winwhisper.log` for a stack trace or error.
-4. Try a clean reinstall: uninstall, delete `%LOCALAPPDATA%\WinWhisperFlow`, then reinstall from the latest release.
+1. Make sure you're on Windows 10 build 19041 or newer, 64-bit.
+2. Check `%LOCALAPPDATA%\WinWhisperFlow\winwhisper.log` for an error.
+3. Try a clean start: close the app from the tray icon (right-click → Exit), then launch it again.
+4. If the window was hidden to the tray, click the tray icon or start the app again — it shows the existing window.
+5. As a last resort, uninstall, delete `%LOCALAPPDATA%\WinWhisperFlow`, then reinstall from the latest release.
 
 ## Still stuck?
 
 [Open an issue](https://github.com/mustakim-init/WinWhisperFlow/issues/new) with:
 
 - Your Windows version (`winver`)
-- Your GPU (if any) and driver version
+- Your CPU and amount of RAM
 - The relevant section of `winwhisper.log`
 - Steps to reproduce the problem

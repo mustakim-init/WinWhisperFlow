@@ -12,11 +12,10 @@ The app is not network-isolated by design — a few specific, limited actions do
 
 | Action | What it contacts | Why |
 |---|---|---|
-| First-run setup | Model repositories (Hugging Face) | To download the local speech-recognition runtime and Whisper model files |
-| Downloading additional/different models | Model repositories (Hugging Face) | Same as above, on demand |
+| Downloading models | Model repositories (Hugging Face) | To fetch the local speech-recognition model files and the optional vocal separator |
 | Update check | GitHub's public API (`api.github.com`) | To check whether a newer release is available |
 
-None of these actions transmit your audio, transcripts, microphone data, or personal information — they only fetch public model files or version metadata. You can decline to run setup or check for updates and use the app fully offline once models are downloaded.
+None of these actions transmit your audio, transcripts, microphone data, or personal information — they only fetch public model files or version metadata. You can skip downloading models or checking for updates and use the app fully offline once a model is downloaded.
 
 ## What is stored locally
 
@@ -24,7 +23,7 @@ None of these actions transmit your audio, transcripts, microphone data, or pers
 |---|---|---|
 | Settings (hotkey, theme, transcription tuning) | `%LOCALAPPDATA%\WinWhisperFlow\settings.json` | Plain local JSON file |
 | Transcript history | Local app storage | Only on your device; deletable from the **Captures** page |
-| Downloaded models | `%LOCALAPPDATA%\WinWhisperFlow\runtime\models` (configurable) | Public, pre-trained Whisper model weights — not personal data |
+| Downloaded models | `%LOCALAPPDATA%\WinWhisperFlow\models` (configurable) | Public, pre-trained model weights — not personal data |
 | Application log | `%LOCALAPPDATA%\WinWhisperFlow\winwhisper.log` | Diagnostic log for troubleshooting; you choose what to share when filing a bug report |
 | Temporary audio buffers | Local temp storage during active transcription | Used transiently during processing; not part of the permanent history unless the transcription itself is saved |
 

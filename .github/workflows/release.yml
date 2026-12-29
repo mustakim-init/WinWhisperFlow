@@ -14,54 +14,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup .NET 8
-        uses: actions/setup-dotnet@v4
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
-          dotnet-version: 8.0.x
+          version: latest
+          cache: true
 
-      - name: Setup Python 3.10
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Setup Python venv
-        run: |
-          python -m venv .venv
-          .\.venv\Scripts\python -m pip install --upgrade pip
-          .\.venv\Scripts\pip install "numpy<2.0.0"
-          .\.venv\Scripts\pip install -r stt_engine\requirements.txt
-          .\.venv\Scripts\pip install demucs
-          .\.venv\Scripts\pip install pyinstaller
-
-      - name: Build Python sidecar
-        run: .\scripts\build-python.ps1
-
-      - name: Build WebUI
-        working-directory: WebUI
-        run: |
-          npm ci
-          npm run build
-
-      - name: Publish .NET app
-        run: |
-          $ver = "${{ github.ref_name }}" -replace "^v", ""
-          dotnet publish WinWhisperFlow.csproj `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -p:PublishSingleFile=false `
-            -p:IncludeNativeLibrariesForSelfExtract=true `
-            -p:VersionPrefix=$ver `
-            -o artifacts\publish\WinWhisperFlow
-
-      - name: Create portable zip
-        run: |
-          Compress-Archive -Path artifacts\publish\WinWhisperFlow\* -DestinationPath artifacts\WinWhisperFlow-portable.zip
+      - name: Build portable package (pure Rust + GPUI)
+        run: .\scripts\publish.ps1
 
       - name: Install Inno Setup
         run: |

@@ -1,6 +1,6 @@
 # WinWhisper Flow Documentation
 
-Welcome to the WinWhisper Flow docs. WinWhisper Flow is a local, offline speech-to-text app for Windows 11 — this is the full documentation set for using, configuring, troubleshooting, and building it.
+Welcome to the WinWhisper Flow docs. WinWhisper Flow is a local, offline speech-to-text app for Windows — this is the full documentation set for using, configuring, troubleshooting, and building it.
 
 If you're new here, start with **Installation** and then the **User Guide**.
 
@@ -8,11 +8,11 @@ If you're new here, start with **Installation** and then the **User Guide**.
 
 | Guide | What it covers |
 |---|---|
-| [Installation](installation.md) | System requirements, installing from the setup wizard, first-run setup, updating, and uninstalling. |
-| [User Guide](user-guide.md) | Day-to-day usage: live dictation, file transcription, music/vocal transcription, transcript history, and interface overview. |
+| [Installation](installation.md) | System requirements, installing, first run, updating, and uninstalling. |
+| [User Guide](user-guide.md) | Day-to-day usage: live dictation, file transcription, transcript history, and interface overview. |
 | [Phone Mic Setup](phone-mic.md) | Using your phone as a wireless microphone over your local network. |
 | [Configuration Reference](configuration.md) | Every setting in the app explained — hotkeys, models, audio devices, transcription tuning, storage locations. |
-| [Troubleshooting](troubleshooting.md) | Fixes for the most common issues: setup failures, GPU not detected, hotkey not working, poor accuracy, phone mic connection problems. |
+| [Troubleshooting](troubleshooting.md) | Fixes for the most common issues: model downloads, hotkey not working, poor accuracy, phone mic connection problems. |
 | [FAQ](faq.md) | Quick answers to common questions about privacy, models, languages, licensing, and system impact. |
 | [Privacy & Security](privacy-and-security.md) | What data the app touches, what it stores locally, and what (if anything) leaves your machine. |
 
@@ -26,13 +26,13 @@ If you're new here, start with **Installation** and then the **User Guide**.
 
 ### Architecture at a glance
 
-WinWhisper Flow is split into three layers that run as separate local processes on your machine:
+WinWhisper Flow is one native Windows program written in Rust:
 
-1. **UI layer** — a React 19 + TypeScript frontend, rendered inside a WebView2 control hosted by a .NET 8 WPF window. This is what you see and interact with.
-2. **Backend layer** — the .NET 8 host process. It captures audio (NAudio), listens for the global hotkey, manages the phone-mic HTTPS server, and relays IPC messages between the UI and the speech engine.
-3. **Speech engine layer** — a Python sidecar process, invoked by the backend, that runs `faster-whisper` on CPU or `sherpa-onnx` on GPU (CUDA/DirectML), plus Demucs for vocal separation when transcribing music.
+1. **UI layer** — GPUI views drawn by the GPU in a native window. No browser engine, no web view.
+2. **Service layer** — background threads for microphone capture (WASAPI), the global hotkey hook, the phone mic server, model downloads, and file decoding (Symphonia + Rubato).
+3. **Speech engine** — transcribe.cpp (Whisper with GGUF models) linked into the same executable and run on the CPU.
 
-These layers only talk to each other over local IPC and local process I/O — nothing is sent to the internet during transcription. See [Privacy & Security](privacy-and-security.md) for details.
+Nothing is sent to the internet during transcription. See [Privacy & Security](privacy-and-security.md) for details.
 
 ## Getting help
 

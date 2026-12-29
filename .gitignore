@@ -1,9 +1,14 @@
 # Build outputs
+target/
 bin/
 obj/
 dist/
 artifacts/
 publish/
+
+# Temp / scratch
+*.tmp
+*.bak
 
 # Dependencies
 node_modules/
@@ -42,14 +47,16 @@ stt_engine/build/
 stt_engine/python/
 
 # Separate git repos — tracked independently
-whispermicrelay/
-PhoneMicVirtualCable/
+AudioFlow.Android/
+AudioFlow/
 
 # material-web is cloned for reference only
 material-web/
 
-# Agent workflow — AI context, handoffs, design docs, skills
+# Agent workflow & local tool state — not for repo
 .agents/
+.workbuddy-ai/
+.freebuff/
 
 # Reference projects — cloned open-source repos for UI/arch inspiration
 .inspiration/
@@ -58,3 +65,10 @@ material-web/
 AGENTS.md
 CLAUDE.md
 GEMINI.md
+
+# Native speech engine build prefix (scripts/build-native.ps1)
+.native/
+
+# Stray design/script scratch files
+Export_AE_Comp.jsx
+WinWhisperFlow_Models_Reactive_UI.jsx

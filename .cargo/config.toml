@@ -1,0 +1,11 @@
+[env]
+GPUI_SHADERS_DIR = { value = "shaders", relative = true }
+
+# The speech engine is C++: link the GNU C++ runtime statically so the exe
+# stays self-contained (no libstdc++-6.dll needed).
+[target.x86_64-pc-windows-gnu]
+rustflags = [
+  "-C", "link-arg=-static-libstdc++",
+  "-C", "link-arg=-static-libgcc",
+  "-C", "link-arg=-lstdc++",
+]

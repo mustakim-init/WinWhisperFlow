@@ -14,7 +14,7 @@ Nothing leaves your local network — see [Privacy & Security](privacy-and-secur
 
 - Your PC and your phone must be on the **same Wi-Fi network**.
 - Your phone needs a modern browser (Safari on iOS, Chrome on Android).
-- Your PC's firewall must allow local connections on the phone-mic port (WinWhisper Flow requests this automatically on first use).
+- Your PC's firewall must allow local connections on the phone-mic port (Windows usually asks the first time the server starts).
 
 ## Connecting your phone
 
@@ -23,7 +23,7 @@ Nothing leaves your local network — see [Privacy & Security](privacy-and-secur
 3. On your phone, scan the QR code with your camera app, or type the URL into your phone's browser.
 4. Your phone will warn that the site's certificate isn't trusted — this is expected, since the certificate is generated locally on your PC rather than issued by a public certificate authority. Choose **Advanced → Proceed** (wording varies by browser).
 5. Allow microphone access when prompted.
-6. Your phone is now paired. Recording starts and stops from the WinWhisper Flow app on your PC (using your hotkey or the on-screen controls) — your phone just streams audio.
+6. On your phone, tap **Tap to Record**, speak, then tap **Stop**. The audio is transcribed on your PC and the text appears on the phone page (and is copied to your PC clipboard and saved in Captures).
 
 ## Why the "not secure" warning?
 
