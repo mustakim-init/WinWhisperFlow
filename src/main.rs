@@ -15,6 +15,7 @@ mod platform;
 mod services;
 mod settings;
 mod sfx;
+mod smart;
 mod stt;
 mod text_cleanup;
 mod tray;
@@ -174,6 +175,8 @@ fn main() {
                 })
             });
             let _ = opened.await;
+            #[cfg(target_os = "windows")]
+            tray::apply_main_window_icon();
             if std::env::args().any(|a| a.eq_ignore_ascii_case("--minimized")) {
                 tray::hide_main_window();
             }

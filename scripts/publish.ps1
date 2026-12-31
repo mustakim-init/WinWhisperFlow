@@ -121,6 +121,7 @@ New-Item -ItemType Directory -Force -Path $PublishDir | Out-Null
 Copy-Item (Join-Path $ProjectRoot "target\release\WinWhisperFlow.exe") $PublishDir
 Copy-Item $OrtDll (Join-Path $PublishDir "onnxruntime.dll")
 Copy-Item (Join-Path $ProjectRoot "Icon.ico") $PublishDir
+Copy-Item (Join-Path $ProjectRoot "Icon.png") $PublishDir
 if (Test-Path (Join-Path $ProjectRoot "Sfx")) {
     Copy-Item (Join-Path $ProjectRoot "Sfx") (Join-Path $PublishDir "Sfx") -Recurse
 }

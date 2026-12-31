@@ -53,10 +53,15 @@ A fresh install opens a short setup wizard: welcome, microphone check (with a li
 | Condition on previous text | Let each segment use earlier text as context | On |
 | Clean up dictated text | Master switch for the text cleanup steps below | On |
 | Remove filler words | Deletes English filler sounds such as "um" and "uh" | On |
-| Spoken punctuation and formatting | Say "comma", "period", "question mark", "new line", "new paragraph", etc. to add punctuation and breaks | Off |
+| Remove stutters and repeated words | Collapses "th- th- think", "th th think", 3+ repeated words, doubled common words ("the the"), and a 2-4 word phrase said twice ("I think I think"); deliberate repeats like "very very good" stay | On |
+| Spoken punctuation and formatting | Say "comma", "period", "question mark", "new line", "new paragraph", "bullet point", etc. to add punctuation, breaks and bullet dots | Off |
+| Output format | `plain` (as spoken), `bullets` (one sentence per line with `•`), or `numbered` (one sentence per line as `1.`, `2.`, ...) | `plain` |
 | Fix English capitalisation | Capitalises "I" and the start of sentences | On |
-| Add a space at the end | Appends a trailing space to each transcript | Off |
+| Fix grammar and common mistakes | English only. Fixes "a"/"an" before the right sound and adds missing apostrophes in common contractions ("dont" → "don't", "cant" → "can't", "im" → "I'm") | On |
+| Add a space at the end | Appends a trailing space to each transcript (plain format only) | Off |
 | Word replacements | Whole-phrase replacements ("when I say" → "write"), ignoring capital letters | — |
+
+All text processing runs on this PC. There are no cloud services, accounts or API keys.
 
 If you're not sure what to change, start with **hotwords** before touching the thresholds.
 

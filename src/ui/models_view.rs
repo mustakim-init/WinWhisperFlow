@@ -25,9 +25,6 @@ impl AppView {
         if m.custom {
             badges = badges.child(badge_soft("Custom", p.info));
         }
-        if !m.custom {
-            badges = badges.child(badge_soft(m.family_label.clone(), p.info));
-        }
         badges = badges.child(badge_soft(paths::format_bytes(m.size), p.muted_fg));
 
         let info_col = div()
@@ -130,12 +127,17 @@ impl AppView {
                     }),
                 ));
             }
-            if !m.custom {
+            let verify_failed = self
+                .verify_results
+                .get(&id)
+                .map(|(ok, _)| !*ok)
+                .unwrap_or(false);
+            if !m.custom && verify_failed {
                 let id_repair = id.clone();
                 actions = actions.child(widgets::small_btn(
                     format!("repair-{id}"),
                     "Repair",
-                    BtnKind::Ghost,
+                    BtnKind::Secondary,
                     p,
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.svc.repair_model(&id_repair);
@@ -265,7 +267,7 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(widgets::bold(format!("Recommended: {rec_name}"), 13.5, p.fg))
+                    .child(widgets::bold(format!("Suggested for you: {rec_name}"), 13.5, p.fg))
                     .when(rec_loaded, |d| d.child(badge_soft("Active", p.success)))
                     .when(rec_downloaded && !rec_loaded, |d| d.child(badge_soft("Ready", p.accent))),
             )
@@ -274,7 +276,7 @@ impl AppView {
             let id_dl = rec.model_id.to_string();
             rec_card = rec_card.child(widgets::small_btn(
                 "models-rec-download",
-                "Download recommended",
+                "Download",
                 BtnKind::Primary,
                 &p,
                 cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -357,16 +359,6 @@ impl AppView {
                                     this.svc.import_model_dialog();
                                     cx.notify();
                                 }),
-                            ))
-                            .child(widgets::small_btn(
-                                "models-refresh",
-                                "Refresh",
-                                BtnKind::Ghost,
-                                &p,
-                                cx.listener(|this, _: &ClickEvent, _, cx| {
-                                    this.svc.refresh_models();
-                                    cx.notify();
-                                }),
                             )),
                     ),
             ),
@@ -386,20 +378,7 @@ impl AppView {
             if group.is_empty() {
                 continue;
             }
-            let hint = if key == "whisper" {
-                "Any language · GPU (CUDA / Vulkan) or CPU".to_string()
-            } else {
-                format!("{} model · GPU (CUDA / Vulkan) or CPU", title)
-            };
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pt_2()
-                    .child(widgets::section_title(title, &p))
-                    .child(widgets::text(hint, 11.5, p.muted_fg)),
-            );
+            col = col.child(div().pt_2().child(widgets::section_title(title, &p)));
             for m in group {
                 col = col.child(self.render_model_row(m, &p, cx));
             }
@@ -407,15 +386,7 @@ impl AppView {
 
         let custom: Vec<&ModelInfo> = all.iter().filter(|m| m.custom).collect();
         if !custom.is_empty() {
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pt_2()
-                    .child(widgets::section_title("Custom models", &p))
-                    .child(widgets::text("Imported GGUF files", 11.5, p.muted_fg)),
-            );
+            col = col.child(div().pt_2().child(widgets::section_title("Custom models", &p)));
             for m in custom {
                 col = col.child(self.render_model_row(m, &p, cx));
             }
@@ -425,15 +396,7 @@ impl AppView {
             col = col.child(widgets::text("Scanning...", 12.5, p.muted_fg));
         }
 
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .pt_2()
-                .child(widgets::section_title("Music tools", &p))
-                .child(widgets::text("ONNX · MDX-Net", 11.5, p.muted_fg)),
-        );
+        col = col.child(div().pt_2().child(widgets::section_title("Music tools", &p)));
         col = col.child(self.render_separator_row(&p, cx));
 
         super::app::page_scroll("scroll-models", col)
@@ -473,7 +436,7 @@ impl AppView {
                     .child(badges),
             )
             .child(widgets::text(
-                "Splits voice from music for the Music tab. UVR-MDX-NET-Voc_FT, runs locally on ONNX Runtime.",
+                "Splits vocals from music for the Music tab. Runs locally on ONNX Runtime.",
                 12.0,
                 p.muted_fg,
             ));

@@ -551,6 +551,13 @@ impl AppService {
             default_audio_device: default_device,
         });
         self.refresh_models();
+        let smart_wanted = {
+            let s = self.settings.lock();
+            crate::smart::needed(&s)
+        };
+        if smart_wanted && !crate::smart::ready() {
+            self.download_smart_model();
+        }
 
         let (warm_on, mic_index) = {
             let s = self.settings.lock();
@@ -861,6 +868,60 @@ impl AppService {
                 message: format!("Could not start the download: {e}"),
                 variant: "error".into(),
             });
+        }
+    }
+
+    pub fn download_smart_model(self: &Arc<Self>) {
+        if cfg!(test) || crate::smart::ready() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        {
+            let mut dl = self.downloads.lock();
+            if dl.contains_key(crate::smart::SMART_ID) {
+                return;
+            }
+            dl.insert(crate::smart::SMART_ID.to_string(), cancel.clone());
+        }
+        let opts = {
+            let s = self.settings.lock();
+            models::DownloadOptions {
+                mirror: s.hf_mirror.clone(),
+                proxy: s.http_proxy.clone(),
+            }
+        };
+        self.log("Downloading smart text model (runs only on this PC)...");
+        let svc = self.clone();
+        let spawned = thread::Builder::new()
+            .name("wwf-smart-download".into())
+            .spawn(move || {
+                let res = crate::smart::download(cancel, &opts, |p| svc.emit(AppEvent::Download(p)));
+                svc.downloads.lock().remove(crate::smart::SMART_ID);
+                match res {
+                    Ok(()) => {
+                        svc.log("Smart text model ready (grammar, spoken commands and lists run on this PC)");
+                        svc.emit(AppEvent::Toast {
+                            title: "Smart text ready".into(),
+                            message: "Grammar fixing, spoken commands and list formatting now use the local AI model on this PC.".into(),
+                            variant: "success".into(),
+                        });
+                    }
+                    Err(e) if e == "Download cancelled" => {
+                        svc.log("Smart text model download paused (click Download smart model to resume)");
+                    }
+                    Err(e) => {
+                        svc.log(&format!("Smart text model download failed: {e}"));
+                        svc.emit(AppEvent::Toast {
+                            title: "Smart model download failed".into(),
+                            message: e,
+                            variant: "error".into(),
+                        });
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            self.downloads.lock().remove(crate::smart::SMART_ID);
+            self.log(&format!("Smart text model download failed: {e}"));
         }
     }
 
@@ -1615,7 +1676,22 @@ impl AppService {
         audio_path: Option<String>,
     ) -> String {
         let settings = self.settings.lock().clone();
+        let use_smart = settings.cleanup_enabled
+            && crate::smart::needed(&settings)
+            && crate::smart::ready();
+        if use_smart {
+            self.emit(AppEvent::Status {
+                text: "Improving text...".into(),
+                variant: "warning".into(),
+            });
+        }
         let processed = text_cleanup::process(text, language, &settings);
+        if use_smart {
+            self.log(&format!(
+                "Smart text cleanup in {} ms",
+                crate::smart::last_elapsed_ms()
+            ));
+        }
         if processed.trim().is_empty() {
             remove_recording_file_safely(audio_path.as_deref());
             if source != "phone" {
@@ -1924,6 +2000,10 @@ impl AppService {
                 return Err("Cancelled".into());
             }
             self.publish(&res.text, &res.language, res.elapsed_ms, "file", false, 0, None);
+            self.emit(AppEvent::Status {
+                text: "Ready".into(),
+                variant: "success".into(),
+            });
             report("done", "Done".into(), 100.0);
             Ok(())
         })();
@@ -2127,6 +2207,13 @@ impl AppService {
             if let Some(id) = self.reloadable_model() {
                 self.load_model(&id);
             }
+        }
+        let smart_wanted = {
+            let s = self.settings.lock();
+            crate::smart::needed(&s)
+        };
+        if smart_wanted && !crate::smart::ready() {
+            self.download_smart_model();
         }
     }
 
@@ -2444,6 +2531,7 @@ impl AppService {
             flag.store(true, Ordering::SeqCst);
         }
         self.phone.stop();
+        crate::smart::shutdown();
         // Do not block app exit on an in-flight transcription; the OS reclaims
         // the model memory when the process ends.
         if let Some(mut engine) = self.engine.try_lock() {

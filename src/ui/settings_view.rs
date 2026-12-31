@@ -3,7 +3,6 @@ use serde_json::json;
 
 use super::app::{
     format_hotkey, language_cycle_value, language_label, AppView, HotkeyField, SettingsTab,
-    LANGUAGES,
 };
 use super::theme::Palette;
 use super::widgets::{self, badge_soft, BtnKind};
@@ -212,7 +211,7 @@ impl AppView {
         }
         widgets::row_setting(
             "Free memory when idle",
-            "Unload the speech model after this much quiet time. It reloads by itself on next use.",
+            "Unload the model after a quiet period; it reloads on next use.",
             p,
             group,
         )
@@ -277,7 +276,7 @@ impl AppView {
                     } else {
                         "Start when you sign in"
                     },
-                    "Open WinWhisperFlow automatically when you sign in.",
+                    "Open automatically when you sign in.",
                     self.settings.start_on_boot,
                     p,
                     cx,
@@ -286,7 +285,7 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "auto_paste",
                     "Paste into the active app",
-                    "After dictation, type the text at your cursor. When off, text goes to the clipboard only.",
+                    "Type the transcript at your cursor after dictating. Off = clipboard only.",
                     self.settings.auto_paste,
                     p,
                     cx,
@@ -309,11 +308,6 @@ impl AppView {
         let capturing = self.hotkey_capture;
         let mut shortcuts_card = widgets::card(p)
             .child(widgets::section_title("Shortcuts", p))
-            .child(widgets::text(
-                "Use these shortcuts in any app.",
-                12.5,
-                p.muted_fg,
-            ))
             .child(self.render_hotkey_field(
                 HotkeyField::Main,
                 "Dictation",
@@ -343,7 +337,7 @@ impl AppView {
             .child(widgets::divider(p))
             .child(widgets::row_setting(
                 "Shortcut behaviour",
-                "Toggle: press once to start, press again to stop. Hold to talk: record only while you hold the keys. Hold or tap: do both.",
+                "Toggle: press to start, press again to stop. Hold: record while held. Hold or tap: both.",
                 p,
                 self.render_option_group(
                     "shortcut_mode",
@@ -360,7 +354,7 @@ impl AppView {
             .child(widgets::divider(p))
             .child(widgets::row_setting(
                 "Hold threshold",
-                "How long you must hold the keys before releasing stops the recording (in Hold or tap mode).",
+                "How long you hold before releasing stops the recording.",
                 p,
                 self.render_option_group(
                     "hold_threshold_ms",
@@ -391,7 +385,7 @@ impl AppView {
                 .child(widgets::section_title("Paste and clipboard", p))
                 .child(widgets::row_setting(
                     "Paste method",
-                    "How the transcript is typed into the other app. Try Shift+Insert if Ctrl+V does not work in that app.",
+                    "Try Shift+Insert if Ctrl+V does not work in an app.",
                     p,
                     self.render_option_group(
                         "paste_method",
@@ -408,7 +402,7 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "restore_clipboard",
                     "Keep my clipboard unchanged",
-                    "Put your previous clipboard text back after pasting instead of leaving the transcript on it.",
+                    "Put your previous clipboard text back after pasting.",
                     self.settings.restore_clipboard,
                     p,
                     cx,
@@ -417,29 +411,31 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "auto_submit",
                     "Press a key after pasting",
-                    "Automatically send Enter (or Ctrl+Enter) after the text is typed. Handy for chat boxes and search bars.",
+                    "Send Enter (or Ctrl+Enter) after the text is typed.",
                     self.settings.auto_submit,
                     p,
                     cx,
                 ))
-                .child(widgets::row_setting(
-                    "Submit key",
-                    "Which key to press after pasting when automatic send is on.",
-                    p,
-                    self.render_option_group(
-                        "submit_key",
-                        vec![
-                            ("Enter".into(), json!("enter")),
-                            ("Ctrl+Enter".into(), json!("ctrl_enter")),
-                        ],
-                        &submit_key_now,
+                .when(self.settings.auto_submit, |d| {
+                    d.child(widgets::row_setting(
+                        "Submit key",
+                        "Key pressed after pasting.",
                         p,
-                        cx,
-                    ),
-                ))
+                        self.render_option_group(
+                            "submit_key",
+                            vec![
+                                ("Enter".into(), json!("enter")),
+                                ("Ctrl+Enter".into(), json!("ctrl_enter")),
+                            ],
+                            &submit_key_now,
+                            p,
+                            cx,
+                        ),
+                    ))
+                })
                 .child(widgets::row_setting(
                     "Paste delay",
-                    "A small pause after switching to the other app before pasting. Increase it if text lands in the wrong place.",
+                    "Pause before pasting. Increase it if text lands in the wrong place.",
                     p,
                     self.render_option_group(
                         "paste_delay_ms",
@@ -456,45 +452,6 @@ impl AppView {
         );
 
         col = col.child(self.render_updates_card(p, cx));
-
-        col = col.child(
-            widgets::card(p)
-                .child(widgets::section_title("Help and links", p))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .flex_wrap()
-                        .child(widgets::small_btn(
-                            "link-github",
-                            "GitHub project",
-                            BtnKind::Secondary,
-                            p,
-                            cx.listener(|_, _: &ClickEvent, _, _| {
-                                crate::inject::open_url(GITHUB_URL);
-                            }),
-                        ))
-                        .child(widgets::small_btn(
-                            "link-releases",
-                            "Latest release",
-                            BtnKind::Secondary,
-                            p,
-                            cx.listener(|_, _: &ClickEvent, _, _| {
-                                crate::inject::open_url(RELEASES_URL);
-                            }),
-                        ))
-                        .child(widgets::small_btn(
-                            "link-issues",
-                            "Report a problem",
-                            BtnKind::Secondary,
-                            p,
-                            cx.listener(|_, _: &ClickEvent, _, _| {
-                                crate::inject::open_url(ISSUES_URL);
-                            }),
-                        )),
-                ),
-        );
 
         col
     }
@@ -661,7 +618,7 @@ impl AppView {
             .child(self.settings_toggle_row(
                 "vad_enabled",
                 "Trim silence and shorten pauses",
-                "Removes long quiet gaps before transcription. This makes recordings faster and stops the model from inventing text in silence.",
+                "Trims long quiet gaps before transcribing.",
                 self.settings.vad_enabled,
                 p,
                 cx,
@@ -670,7 +627,7 @@ impl AppView {
             .child(self.settings_toggle_row(
                 "long_form_chunking",
                 "Split long recordings at pauses",
-                "Records longer than about 30 seconds are cut at quiet moments and transcribed in parts. This keeps accuracy steady for long notes.",
+                "Cuts recordings over 30 s at pauses and transcribes them in parts.",
                 self.settings.long_form_chunking,
                 p,
                 cx,
@@ -679,7 +636,7 @@ impl AppView {
             .child(self.settings_toggle_row(
                 "keep_mic_warm",
                 "Keep microphone warm",
-                "Keeps the microphone open so recording starts instantly and keeps a tiny buffer before you press the shortcut, so the first word is not clipped. Uses a little more power.",
+                "Keeps the mic open so recording starts instantly and the first word is not clipped.",
                 self.settings.keep_mic_warm,
                 p,
                 cx,
@@ -687,7 +644,7 @@ impl AppView {
         test_card = test_card.child(widgets::divider(p)).child(
             widgets::row_setting(
                 "Test your microphone",
-                "Record a short test. It is never pasted or saved to Captures.",
+                "Not pasted or saved.",
                 p,
                 if self.mic_test_running {
                     widgets::small_btn(
@@ -797,7 +754,6 @@ impl AppView {
                             .child(widgets::text(name.clone(), 13.0, p.fg))
                             .child(widgets::text(sub, 11.0, p.muted_fg)),
                     )
-                    .when(is_sel, |d| d.child(badge_soft("Selected", p.accent))),
             );
         }
         col = col.child(
@@ -810,7 +766,7 @@ impl AppView {
                         .justify_between()
                         .gap_3()
                         .child(widgets::text(
-                            "Choose which microphone WinWhisperFlow listens to when dictating.",
+                            "Microphone used for dictation.",
                             12.5,
                             p.muted_fg,
                         ))
@@ -841,7 +797,7 @@ impl AppView {
                 .child(widgets::section_title("Language", p))
                 .child(widgets::row_setting(
                     "Spoken language",
-                    "Auto-detect works for most languages but can be slower. Choosing your language is more reliable.",
+                    "Pick your language for better accuracy. Auto can be slower.",
                     p,
                     div()
                         .flex()
@@ -880,11 +836,6 @@ impl AppView {
                             }),
                         )),
                 ))
-                .child(widgets::text(
-                    "Try saying a few words in your language to confirm it is picked up correctly.",
-                    12.0,
-                    p.muted_fg,
-                )),
         );
 
         col = col.child(
@@ -893,7 +844,7 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "cleanup_enabled",
                     "Clean up dictated text",
-                    "Master switch for the cleanup steps below. Turn it off to paste exactly what the speech model hears.",
+                    "Master switch for the cleanup steps below.",
                     self.settings.cleanup_enabled,
                     p,
                     cx,
@@ -902,8 +853,17 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "remove_filler_words",
                     "Remove filler words",
-                    "Deletes \"um\", \"uh\" and similar sounds from English dictation.",
+                    "Drops \"um\", \"uh\" and similar sounds in English.",
                     self.settings.remove_filler_words,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "remove_stutters",
+                    "Remove stutters and repeated words",
+                    "Drops repeats like \"the the\" or \"th- th- think\" in every language.",
+                    self.settings.remove_stutters,
                     p,
                     cx,
                 ))
@@ -911,17 +871,43 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "spoken_formatting",
                     "Spoken punctuation and formatting",
-                    "Say words like \"comma\", \"period\", \"question mark\", \"new line\" or \"new paragraph\" to add punctuation and line breaks.",
+                    "Turns \"comma\", \"new line\", \"bullet point\" into punctuation and lists.",
                     self.settings.spoken_formatting,
                     p,
                     cx,
                 ))
                 .child(widgets::divider(p))
+                .child(widgets::row_setting(
+                    "Output format",
+                    "How lists are written when your words are a list.",
+                    p,
+                    self.render_option_group(
+                        "output_format",
+                        vec![
+                            ("Plain text".into(), json!("plain")),
+                            ("Bullet list".into(), json!("bullets")),
+                            ("Numbered list".into(), json!("numbered")),
+                        ],
+                        &json!(self.settings.output_format),
+                        p,
+                        cx,
+                    ),
+                ))
+                .child(widgets::divider(p))
                 .child(self.settings_toggle_row(
                     "fix_casing",
                     "Fix English capitalisation",
-                    "Capitalises \"I\" and the first word of each sentence.",
+                    "Capitalises \"I\" and sentence starts.",
                     self.settings.fix_casing,
+                    p,
+                    cx,
+                ))
+                .child(widgets::divider(p))
+                .child(self.settings_toggle_row(
+                    "fix_grammar",
+                    "Fix grammar and common mistakes",
+                    "Fixes a/an, contractions and common slips.",
+                    self.settings.fix_grammar,
                     p,
                     cx,
                 ))
@@ -929,22 +915,100 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "append_trailing_space",
                     "Add a space at the end",
-                    "Useful when you keep dictating one sentence after another and do not want words to stick together.",
+                    "Adds a space after each dictation.",
                     self.settings.append_trailing_space,
                     p,
                     cx,
                 )),
         );
 
+        col = col.child(self.render_smart_model_card(p, cx));
         col = col.child(self.render_replacements_card(p, cx));
-        col = col.child(self.render_tuning(p, cx));
-
-        col = col.child(widgets::text(
-            format!("{} languages available. Use the arrows to pick one.", LANGUAGES.len()),
-            12.0,
-            p.muted_fg,
-        ));
         col
+    }
+
+    fn render_smart_model_card(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let ready = crate::smart::ready();
+        let downloading = self.downloads.get(crate::smart::SMART_ID).cloned();
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(widgets::section_title("Smart text model", p));
+        let card = widgets::card(p).child(if ready {
+            title.child(badge_soft("Ready", p.success))
+        } else {
+            title.child(badge_soft("Not downloaded", p.warning))
+        });
+        if let Some(dl) = downloading {
+            let pct = if dl.total > 0 {
+                (dl.downloaded as f64 / dl.total as f64 * 100.0).min(100.0)
+            } else {
+                0.0
+            };
+            return card
+                .child(widgets::text(
+                    "Downloading the small AI model. It runs only on this PC. After this one-time download, it works without internet.",
+                    12.5,
+                    p.muted_fg,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .pt_2()
+                        .child(widgets::text(
+                            format!(
+                                "{} / {} · {:.1} MB/s",
+                                paths::format_bytes(dl.downloaded),
+                                paths::format_bytes(dl.total),
+                                dl.speed
+                            ),
+                            11.5,
+                            p.muted_fg,
+                        ))
+                        .child(widgets::text(format!("{pct:.0}%"), 11.5, p.accent)),
+                )
+                .child(widgets::progress_bar((pct / 100.0) as f32, p))
+                .child(
+                    div().flex().justify_end().pt_2().child(widgets::small_btn(
+                        "smart-dl-pause",
+                        "Pause",
+                        BtnKind::DangerGhost,
+                        p,
+                        cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.svc.cancel_download(crate::smart::SMART_ID);
+                            cx.notify();
+                        }),
+                    )),
+                );
+        }
+        if ready {
+            card.child(widgets::text(
+                "Powers grammar fixing, spoken punctuation and list formatting. Runs locally.",
+                12.5,
+                p.muted_fg,
+            ))
+        } else {
+            card.child(widgets::text(
+                "One-time download (~1 GB) for grammar fixing, spoken punctuation and list formatting. Runs locally.",
+                12.5,
+                p.muted_fg,
+            ))
+            .child(
+                div().flex().justify_start().pt_2().child(widgets::small_btn(
+                    "smart-dl-start",
+                    "Download smart model",
+                    BtnKind::Primary,
+                    p,
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.svc.download_smart_model();
+                        cx.notify();
+                    }),
+                )),
+            )
+        }
     }
 
     fn render_replacements_card(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
@@ -952,7 +1016,7 @@ impl AppView {
         let mut card = widgets::card(p)
             .child(widgets::section_title("Word replacements", p))
             .child(widgets::text(
-                "Fix names and terms the speech model gets wrong. \"When I say\" is matched as a whole phrase and ignores capital letters.",
+                "Fix names the model gets wrong. Whole phrases, ignores case.",
                 12.5,
                 p.muted_fg,
             ));
@@ -1053,25 +1117,16 @@ impl AppView {
         col = col.child(
             widgets::card(p)
                 .child(widgets::section_title("Captures", p))
-                .child(self.settings_toggle_row(
-                    "auto_paste",
-                    "Paste into the active app",
-                    "When off, every dictation is only copied to the clipboard.",
-                    self.settings.auto_paste,
-                    p,
-                    cx,
-                ))
-                .child(widgets::divider(p))
                 .child(widgets::row_setting(
                     "Keep captures",
-                    "WinWhisperFlow keeps your recent transcriptions on this PC for quick reuse. Starred captures are always kept.",
+                    "Recent transcriptions kept on this PC. Starred items are always kept.",
                     p,
                     badge_soft(format!("{} saved", self.history.len()), p.muted_fg),
                 ))
                 .child(widgets::divider(p))
                 .child(widgets::row_setting(
                     "Maximum captures",
-                    "How many recent items to keep. Starred items do not count toward this limit.",
+                    "Starred items do not count toward this limit.",
                     p,
                     self.render_option_group(
                         "history_limit",
@@ -1090,7 +1145,7 @@ impl AppView {
                 .child(widgets::divider(p))
                 .child(widgets::row_setting(
                     "Delete old captures after",
-                    "Old captures are removed automatically. Starred captures are never removed.",
+                    "Starred captures are never removed.",
                     p,
                     self.render_option_group(
                         "history_retention_days",
@@ -1109,22 +1164,24 @@ impl AppView {
                 .child(self.settings_toggle_row(
                     "keep_recordings",
                     "Save audio recordings",
-                    "Keep a copy of each dictation's audio so you can play it again from Captures. When off, recordings are deleted right after transcription.",
+                    "Keep each dictation's audio to play it again from Captures.",
                     self.settings.keep_recordings,
                     p,
                     cx,
                 ))
-                .child(
-                    div().flex().items_center().gap_2().child(widgets::small_btn(
-                        "settings-open-recordings",
-                        "Open recordings folder",
-                        BtnKind::Ghost,
-                        p,
-                        cx.listener(|this, _: &ClickEvent, _, _| {
-                            this.svc.open_directory("recordings");
-                        }),
-                    )),
-                ),
+                .when(self.settings.keep_recordings, |d| {
+                    d.child(
+                        div().flex().items_center().gap_2().child(widgets::small_btn(
+                            "settings-open-recordings",
+                            "Open recordings folder",
+                            BtnKind::Ghost,
+                            p,
+                            cx.listener(|this, _: &ClickEvent, _, _| {
+                                this.svc.open_directory("recordings");
+                            }),
+                        )),
+                    )
+                }),
         );
 
         let mut clear_controls = div().flex().items_center().gap_2();
@@ -1246,20 +1303,22 @@ impl AppView {
             widgets::card(p)
                 .child(widgets::section_title("Model storage", p))
                 .child(widgets::text(
-                    "Downloaded speech models are stored here. You can move them to another drive if space is tight.",
+                    "Where downloaded models are stored.",
                     12.5,
                     p.muted_fg,
                 ))
                 .child(path_box(models_dir, p))
                 .child(models_actions)
-                .child(widgets::text(format!("Default: {default_dir}"), 11.5, p.muted_fg)),
+                .when(!using_default, |d| {
+                    d.child(widgets::text(format!("Default: {default_dir}"), 11.5, p.muted_fg))
+                }),
         );
 
         col = col.child(
             widgets::card(p)
                 .child(widgets::section_title("Downloads", p))
                 .child(widgets::text(
-                    "Downloads can resume after a pause or network problem. If Hugging Face is slow or blocked in your region, set a mirror or a proxy below.",
+                    "Downloads resume after a pause or network problem. Set a mirror or proxy if Hugging Face is slow or blocked.",
                     12.5,
                     p.muted_fg,
                 ))
@@ -1270,7 +1329,7 @@ impl AppView {
                         .gap_1()
                         .child(widgets::bold("Mirror address", 12.5, p.fg))
                         .child(widgets::text(
-                            "Another site that hosts the same model files, like https://hf-mirror.com. Leave empty for the official Hugging Face site.",
+                            "Another site hosting the same files, e.g. https://hf-mirror.com. Empty = official site.",
                             11.5,
                             p.muted_fg,
                         ))
@@ -1283,7 +1342,7 @@ impl AppView {
                         .gap_1()
                         .child(widgets::bold("Proxy", 12.5, p.fg))
                         .child(widgets::text(
-                            "Optional web proxy for downloads, for example http://127.0.0.1:7890.",
+                            "Optional, e.g. http://127.0.0.1:7890.",
                             11.5,
                             p.muted_fg,
                         ))
@@ -1295,7 +1354,7 @@ impl AppView {
             widgets::card(p)
                 .child(widgets::section_title("App data", p))
                 .child(widgets::text(
-                    "Settings, captures history, and logs live here. No extra runtime needed.",
+                    "Settings, captures and logs live here.",
                     12.5,
                     p.muted_fg,
                 ))
@@ -1544,19 +1603,7 @@ impl AppView {
                 .items_center()
                 .gap_2()
                 .py_6()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .size(px(56.))
-                        .rounded_lg()
-                        .bg(rgb(p.accent))
-                        .text_size(px(26.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(rgb(p.accent_fg))
-                        .child("W"),
-                )
+                .child(widgets::app_logo(56.0, 12.0, p))
                 .child(
                     widgets::text("WinWhisperFlow", 20.0, p.fg)
                         .font_weight(FontWeight::SEMIBOLD),
@@ -1567,7 +1614,7 @@ impl AppView {
                 ))
                 .child(
                     widgets::text(
-                        "Fast, private speech-to-text on your computer. Transcribe your voice, audio files, video files, and phone audio without sending anything to the cloud.",
+                        "Private speech-to-text on your computer. Your voice, files and phone audio never leave this PC.",
                         12.5,
                         p.muted_fg,
                     )

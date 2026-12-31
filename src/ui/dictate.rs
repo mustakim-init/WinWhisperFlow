@@ -94,30 +94,47 @@ impl AppView {
     }
 
     pub fn render_tuning(&mut self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let open = self.tuning_open;
+        let mut controls = div().flex().items_center().gap_2();
+        if open {
+            controls = controls.child(widgets::small_btn(
+                "tuning-reset",
+                "Reset",
+                BtnKind::Ghost,
+                p,
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    this.svc.save_profile(&profile_default_json());
+                    this.reload_settings(cx);
+                    this.sync_hotwords(cx);
+                    cx.notify();
+                }),
+            ));
+        }
+        controls = controls.child(widgets::small_btn(
+            "tuning-toggle",
+            if open { "Hide" } else { "Tuning" },
+            BtnKind::Secondary,
+            p,
+            cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.tuning_open = !this.tuning_open;
+                cx.notify();
+            }),
+        ));
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(widgets::section_title("Recognition tuning", p))
+            .child(controls);
+        if !open {
+            return widgets::card_tight(p).child(header);
+        }
         let col = div()
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .pb_2()
-                    .child(widgets::section_title("Recognition tuning", p))
-                    .child(widgets::small_btn(
-                        "tuning-reset",
-                        "Reset",
-                        BtnKind::Ghost,
-                        p,
-                        cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.svc.save_profile(&profile_default_json());
-                            this.reload_settings(cx);
-                            this.sync_hotwords(cx);
-                            cx.notify();
-                        }),
-                    )),
-            )
+            .child(header)
             .child(self.tuning_stepper(
                 "temperature",
                 "Temperature",
@@ -204,13 +221,13 @@ impl AppView {
         let state_text = if phone_recording {
             "Phone mic is recording. Finish on your phone.".to_string()
         } else if listening {
-            "Listening — press Stop or your hotkey when done.".to_string()
+            "Listening... press the shortcut or Stop when done.".to_string()
         } else if transcribing {
             "Transcribing...".to_string()
         } else if loading {
             "Loading model...".to_string()
         } else if !model_loaded && self.model_state.standby {
-            "Model resting to save RAM. Press Speak to wake it.".to_string()
+            "Model is resting to save memory. Press the mic to wake it.".to_string()
         } else if !has_any_model {
             "Download a speech model from Models to start.".to_string()
         } else {
@@ -236,7 +253,7 @@ impl AppView {
             .items_center()
             .justify_center()
             .gap(px(4.))
-            .h(px(44.));
+            .h(px(36.));
         let bar_count = 25usize;
         let center_idx = (bar_count / 2) as f32;
         for i in 0..bar_count {
@@ -244,9 +261,9 @@ impl AppView {
             let falloff = (1.0 - dist * 0.72).max(0.2);
             let active = listening && level > 0.02;
             let h = if active {
-                (6.0 + level * 34.0 * falloff + (((i * 7) % 5) as f32) * level * 1.4).min(40.0)
+                (5.0 + level * 28.0 * falloff + (((i * 7) % 5) as f32) * level * 1.2).min(32.0)
             } else {
-                5.0 + (1.0 - dist) * 3.0
+                4.0 + (1.0 - dist) * 3.0
             };
             let color = if active { p.fg } else { p.border };
             meter = meter.child(div().w(px(3.)).h(px(h)).rounded_full().bg(rgb(color)));
@@ -257,7 +274,7 @@ impl AppView {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(62.))
+            .size(px(54.))
             .rounded_full()
             .bg(rgb(mic_bg))
             .text_color(rgb(p.accent_fg))
@@ -270,21 +287,21 @@ impl AppView {
                 } else {
                     super::icons::MIC
                 },
-                26.0,
+                24.0,
                 p.accent_fg,
             ));
         let mut center = div()
             .flex()
             .flex_col()
             .items_center()
-            .gap_4()
-            .py(px(18.))
+            .gap_3()
+            .py(px(14.))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .size(px(88.))
+                    .size(px(78.))
                     .rounded_full()
                     .bg(rgb(p.card))
                     .border_1()
@@ -303,12 +320,6 @@ impl AppView {
                     .text_color(rgb(state_color))
                     .text_align(gpui::TextAlign::Center)
                     .child(state_text),
-            )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(p.muted_fg))
-                    .child(if listening { "Tap the button to stop" } else { "Tap the button to start" }),
             );
 
         if listening {
@@ -362,7 +373,7 @@ impl AppView {
                         .child(self.edit_input.clone()),
                 )
                 .child(widgets::text(
-                    "You can edit this text here. Changes are saved to Captures.",
+                    "Editable. Changes are saved to Captures.",
                     11.5,
                     p.muted_fg,
                 ));
@@ -451,9 +462,9 @@ impl AppView {
             "Transcribe audio or video"
         };
         let desc = if music {
-            "Splits the voice from the music with MDX-Net, then transcribes the lyrics. Everything runs on this PC."
+            "Splits vocals from the music with MDX-Net, then transcribes the lyrics."
         } else {
-            "WAV, MP3, M4A, FLAC, OGG, AAC, MP4, MKV — decoded on this PC in Rust."
+            "Audio and video files, decoded on this PC."
         };
 
         let mut col = div()
@@ -663,13 +674,7 @@ impl AppView {
                 ),
             }
         });
-        let card = widgets::card(p)
-            .child(col)
-            .child(widgets::text(
-                "Tip: you can also drag and drop an audio or video file here.",
-                11.5,
-                p.muted_fg,
-            ));
+        let card = widgets::card(p).child(col);
         div()
             .child(
                 div()
@@ -765,33 +770,7 @@ impl AppView {
             }
         }
 
-        let tuning_label = if self.tuning_open {
-            "Hide tuning"
-        } else {
-            "Tuning"
-        };
-        let header = div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .child(widgets::section_title("Recognition tuning", &p))
-            .child(widgets::small_btn(
-                "tuning-toggle",
-                tuning_label,
-                BtnKind::Secondary,
-                &p,
-                cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.tuning_open = !this.tuning_open;
-                    cx.notify();
-                }),
-            ));
-
-        if self.tuning_open {
-            col = col.child(self.render_tuning(&p, cx));
-        } else {
-            col = col.child(widgets::card_tight(&p).child(header));
-        }
+        col = col.child(self.render_tuning(&p, cx));
 
         super::app::page_scroll("scroll-dictate", col)
     }

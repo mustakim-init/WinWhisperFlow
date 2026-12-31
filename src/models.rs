@@ -987,6 +987,42 @@ pub fn download_model_with_options<F: FnMut(DownloadProgress)>(
     fetch_to(&spec, cancel, opts, emit)
 }
 
+/// Download any verified file with resume support. Used for app tools (the
+/// local AI text engine) that are not part of the speech model catalog.
+#[allow(clippy::too_many_arguments)]
+pub fn download_file_with_options<F: FnMut(DownloadProgress)>(
+    id: &str,
+    url: &str,
+    dest: &Path,
+    size: u64,
+    sha256: &str,
+    cancel: Arc<AtomicBool>,
+    opts: &DownloadOptions,
+    emit: F,
+) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create folder: {e}"))?;
+    }
+    let file_name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| id.to_string());
+    let part = dest.with_file_name(format!("{file_name}.part"));
+    let already = fs::metadata(dest)
+        .map(|m| m.len() == size)
+        .unwrap_or(false);
+    let spec = DownloadSpec {
+        id,
+        url: url.to_string(),
+        dest: dest.to_path_buf(),
+        part,
+        size,
+        sha256,
+        already,
+    };
+    fetch_to(&spec, cancel, opts, emit)
+}
+
 /// Download the vocal separator model (MDX-Net, ONNX).
 pub fn download_separator<F: FnMut(DownloadProgress)>(
     cancel: Arc<AtomicBool>,

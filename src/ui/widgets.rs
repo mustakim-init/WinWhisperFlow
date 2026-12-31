@@ -192,7 +192,7 @@ pub fn progress_bar(fraction: f32, p: &Palette) -> Div {
         )
 }
 
-/// Compact neutral switch in the reference style.
+/// Standard pill switch: 40x22 track, 16px round knob with a small gap.
 pub fn toggle_switch(
     id: impl Into<SharedString>,
     on: bool,
@@ -200,29 +200,33 @@ pub fn toggle_switch(
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> Div {
     let bg = if on { p.accent } else { p.secondary };
+    let border = if on { p.accent } else { p.border };
     let knob = if on { p.accent_fg } else { p.muted_fg };
+    // The knob row must be a flex container, otherwise justify_* does nothing
+    // and the knob never changes side.
     let justify = if on {
-        div().justify_end()
+        div().flex().justify_end()
     } else {
-        div().justify_start()
+        div().flex().justify_start()
     };
     let sw = div()
         .id(id.into())
         .flex()
         .items_center()
-        .w(px(38.))
+        .w(px(40.))
         .h(px(22.))
-        .p(px(3.))
+        .p(px(2.))
         .rounded_full()
         .bg(rgb(bg))
         .border_1()
-        .border_color(if on { rgb(p.accent) } else { rgb(p.border) })
+        .border_color(rgb(border))
         .cursor_pointer()
         .child(
             justify
+                .items_center()
                 .w_full()
                 .h_full()
-                .child(div().size(px(14.)).rounded_full().bg(rgb(knob))),
+                .child(div().size(px(16.)).rounded_full().bg(rgb(knob))),
         )
         .on_click(on_click);
     div().flex().child(sw)
@@ -254,9 +258,9 @@ pub fn row_setting(
 }
 
 pub fn empty_state(
-    glyph: &'static str,
-    heading: &'static str,
-    description: &'static str,
+    glyph: &'static [u8],
+    heading: &str,
+    description: &str,
     p: &Palette,
 ) -> Div {
     div()
@@ -266,13 +270,36 @@ pub fn empty_state(
         .justify_center()
         .gap_2()
         .p_8()
-        .child(text(glyph, 24.0, p.muted_fg))
+        .child(super::icons::icon(glyph, 22.0, p.muted_fg))
         .child(bold(heading, 14.0, p.fg))
         .child(
             text(description, 12.5, p.muted_fg)
                 .text_align(gpui::TextAlign::Center)
-                .max_w(px(340.)),
+                .max_w(px(320.)),
         )
+}
+
+/// The app icon (Icon.png beside the exe or in the repo root), falling back to
+/// a letter tile when the image file is missing.
+pub fn app_logo(size: f32, radius: f32, p: &Palette) -> gpui::AnyElement {
+    if let Some(path) = crate::paths::asset_dir("Icon.png") {
+        return gpui::img(path)
+            .size(px(size))
+            .rounded(px(radius))
+            .into_any_element();
+    }
+    div()
+        .flex()
+        .items_center()
+        .justify_center()
+        .size(px(size))
+        .rounded(px(radius))
+        .bg(rgb(p.accent))
+        .text_color(rgb(p.accent_fg))
+        .text_size(px(size * 0.55))
+        .font_weight(FontWeight::BOLD)
+        .child("W")
+        .into_any_element()
 }
 
 pub fn stepper(

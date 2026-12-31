@@ -1,4 +1,4 @@
-use gpui::{hsla, px, rgb, App, BoxShadow, Global, Hsla, Rgba};
+use gpui::{px, rgb, App, BoxShadow, Global, Hsla, Rgba};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 
 /// Restrained palette in the spirit of OpenCode / Hex: near-neutral surfaces,

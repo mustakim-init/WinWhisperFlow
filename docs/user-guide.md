@@ -25,7 +25,7 @@ You can also click the big mic button on the Dictate page to start and stop.
 
 In **Settings → General → Shortcuts** you can switch between **Toggle**, **Hold to talk** (record while you hold the keys), and **Hold or tap**, and set extra shortcuts for **Paste last dictation** (`Ctrl + Alt + V`) and **Cancel recording** (`Esc` works while recording too). **Paste and clipboard** lets you choose Ctrl+V or Shift+Insert, keep your clipboard unchanged, add a trailing space, and press Enter after pasting.
 
-In **Settings → Transcription** you can turn on text cleanup (filler words, spoken punctuation, English capitalisation) and add **word replacements** for names the model gets wrong.
+In **Settings → Transcription** you can turn on or off each text cleanup step with a simple switch: filler words, stutter and repeated-word removal, spoken punctuation and "bullet point", English capitalisation, grammar fixes ("a"/"an" and missing apostrophes), and a trailing space. You can also pick an **output format** (plain text, bullet list, or numbered list) and add **word replacements** for names the model gets wrong. Everything runs on your PC. No accounts, API keys, or internet needed.
 
 **Tips for best accuracy:**
 - Use a decent microphone and reduce background noise where possible.

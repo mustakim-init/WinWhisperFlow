@@ -80,11 +80,11 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(widgets::section_title("Phone microphone server", &p))
+                    .child(widgets::section_title("Phone microphone", &p))
                     .child(status_badge),
             )
             .child(widgets::text(
-                "Use your phone as a wireless microphone. Your phone and this PC must be on the same Wi-Fi network.",
+                "Use your phone as a wireless mic on the same Wi-Fi.",
                 12.5,
                 p.muted_fg,
             ))
@@ -165,7 +165,7 @@ impl AppView {
                             .child(widgets::bold("Scan with your phone camera", 13.0, p.fg)),
                     )
                     .child(widgets::text(
-                        "Or type the address into your phone browser. The first time, your phone will warn about the certificate. Choose Advanced, then Continue - this is expected for a local connection.",
+                        "Or type the address in your phone browser. First time, accept the certificate warning (Advanced, then Continue).",
                         12.0,
                         p.muted_fg,
                     ))
@@ -189,7 +189,7 @@ impl AppView {
                                 if recording {
                                     "Recording from phone... release the button on your phone to send."
                                 } else {
-                                    "Waiting for your phone. Keep this page open and start the server while you dictate."
+                                    "Waiting for your phone..."
                                 },
                                 12.0,
                                 if recording { p.warning } else { p.fg },
@@ -209,33 +209,26 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap_2()
+                    .child(widgets::text("1. Start the server.", 12.5, p.fg))
                     .child(widgets::text(
-                        "1. Press Start server above.",
+                        "2. Scan the QR code or open the address on your phone.",
                         12.5,
                         p.fg,
                     ))
                     .child(widgets::text(
-                        "2. Open the address or QR code on your phone.",
+                        "3. Hold the mic button on your phone, speak, then release.",
                         12.5,
                         p.fg,
                     ))
                     .child(widgets::text(
-                        "3. Hold the microphone button on the phone page, speak, then release.",
-                        12.5,
-                        p.fg,
-                    ))
-                    .child(widgets::text(
-                        "4. The audio is transcribed on this PC and copied to your clipboard. It also appears in Captures.",
+                        "4. The transcript is pasted on this PC and saved to Captures.",
                         12.5,
                         p.fg,
                     )),
             )
             .child(widgets::divider(&p))
             .child(widgets::text(
-                format!(
-                    "The server listens on port {} using a private local certificate. Audio only travels over your own local network and is never uploaded to the internet.",
-                    port
-                ),
+                format!("Local connection on port {}. Audio never leaves your Wi-Fi.", port),
                 12.0,
                 p.muted_fg,
             ));

@@ -1,6 +1,7 @@
-//! Deterministic, model-free cleanup applied to dictated text before it is
-//! pasted or saved: filler-word removal, spoken punctuation/line breaks,
-//! conservative English casing fixes and user word replacements.
+//! Cleanup applied to dictated text before it is pasted or saved. Filler and
+//! stutter removal are deterministic. Grammar fixing, spoken punctuation
+//! commands and list formatting use the local AI text model when it is
+//! installed (`crate::smart`), with simple rule-based fallbacks below.
 
 use crate::settings::{Replacement, Settings};
 
@@ -200,6 +201,10 @@ pub fn apply_spoken_formatting(text: &str) -> String {
         (&["close", "quote"], "\u{2}"),
         (&["close", "quotes"], "\u{2}"),
         (&["semi", "colon"], ";"),
+        (&["bullet", "point"], "\n• "),
+        (&["new", "bullet"], "\n• "),
+        (&["next", "bullet"], "\n• "),
+        (&["bullet"], "\n• "),
         (&["newline"], "\n"),
         (&["comma"], ","),
         (&["period"], "."),
@@ -250,6 +255,19 @@ pub fn apply_spoken_formatting(text: &str) -> String {
         let last = i + consumed - 1;
         let prev = i.checked_sub(1);
         let next = if last + 1 < parts.len() { Some(last + 1) } else { None };
+        // The speech model often puts its own punctuation around a spoken
+        // command word ("Period.", "world. Period"). Find the last real part
+        // before the command and a punctuation-only part right after it.
+        let prev_non_ws = parts[..i].iter().rposition(|p| !p.text.trim().is_empty());
+        let after = last + 1;
+        let trailing_punct = after < parts.len()
+            && !parts[after].word
+            && !parts[after].text.trim().is_empty()
+            && parts[after]
+                .text
+                .trim()
+                .chars()
+                .all(|c| matches!(c, '.' | ',' | ';' | ':' | '?' | '!' | '…'));
         match replacement {
             "\u{1}" => {
                 // open quote: keep one space before, none after
@@ -269,9 +287,15 @@ pub fn apply_spoken_formatting(text: &str) -> String {
                 }
                 parts[i].text = "\"".into();
             }
-            "\n" | "\n\n" => {
+            r if r.starts_with('\n') => {
                 if let Some(p) = prev {
                     strip_trailing_chars(&mut parts[p].text, &[' ', '\t', ',', '.', ';', ':']);
+                }
+                if let Some(p) = prev_non_ws {
+                    strip_trailing_chars(&mut parts[p].text, &[',', '.', ';', ':', '?', '!', '…']);
+                }
+                if trailing_punct {
+                    parts[after].text.clear();
                 }
                 if let Some(n) = next {
                     strip_leading_chars(&mut parts[n].text, &[' ', '\t', ',', '.', ';', ':']);
@@ -281,6 +305,16 @@ pub fn apply_spoken_formatting(text: &str) -> String {
             _ => {
                 if let Some(p) = prev {
                     strip_trailing_chars(&mut parts[p].text, &[' ', '\t', ',', '.', ';', ':']);
+                }
+                let strip_set: &[char] = match replacement {
+                    "," | ";" | ":" => &[',', ';', ':'],
+                    _ => &[',', '.', ';', ':', '?', '!', '…'],
+                };
+                if let Some(p) = prev_non_ws {
+                    strip_trailing_chars(&mut parts[p].text, strip_set);
+                }
+                if trailing_punct {
+                    parts[after].text.clear();
                 }
                 if let Some(n) = next {
                     parts[n].text = parts[n].text.trim_start().to_string();
@@ -308,6 +342,435 @@ pub fn apply_spoken_formatting(text: &str) -> String {
     }
     let joined: String = parts.iter().map(|p| p.text.as_str()).collect();
     tidy_spaces(&joined)
+}
+
+fn split_token(tok: &str) -> (&str, &str, &str) {
+    let start = tok
+        .char_indices()
+        .find(|(_, c)| c.is_alphanumeric())
+        .map(|(i, _)| i)
+        .unwrap_or(tok.len());
+    let end = tok
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_alphanumeric())
+        .map(|(i, c)| i + c.len_utf8())
+        .unwrap_or(start);
+    (&tok[..start], &tok[start..end], &tok[end..])
+}
+
+fn token_key(tok: &str) -> String {
+    split_token(tok).1.to_lowercase()
+}
+
+fn strip_clause_tail(tok: &mut String) {
+    while let Some(c) = tok.chars().last() {
+        if matches!(c, ',' | ';' | ':') {
+            tok.pop();
+        } else {
+            break;
+        }
+    }
+}
+
+fn token_ends_sentence(tok: &str) -> bool {
+    let t = tok.trim_end_matches(|c: char| matches!(c, '"' | '\'' | ')' | ']' | '}' | '”' | '’'));
+    t.ends_with('.') || t.ends_with('?') || t.ends_with('!') || t.ends_with('…')
+}
+
+/// Words that are almost never said twice on purpose by a speaker who means
+/// it, so an immediate double ("the the cat") is a speech or model stutter.
+const DOUBLE_STUTTER_WORDS: &[&str] = &[
+    "the", "a", "an", "i", "and", "to", "of", "in", "it", "is", "are", "was", "were",
+    "we", "you", "he", "she", "they", "but", "for", "on", "with", "at", "this", "my",
+    "your", "our", "me", "him", "her", "them", "as", "by", "or", "if", "from", "can",
+    "will", "would", "should", "could", "have", "has", "not", "so",
+];
+
+/// Remove stutters and repeated words: fragments like "th- th- think" or
+/// "th th think", runs of three or more identical words, doubled common
+/// function words ("the the"), and a repeated 2-4 word phrase said twice
+/// ("I think I think"). Deliberate repeats like "very very good" or "no no"
+/// are kept.
+pub fn collapse_stutters(text: &str) -> String {
+    text.split('\n')
+        .map(collapse_stutters_line)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn collapse_stutters_line(line: &str) -> String {
+    let raw: Vec<&str> = line.split_whitespace().collect();
+    if raw.len() < 2 {
+        return line.to_string();
+    }
+
+    // Pass 1: drop fragments that are repeated right before the full word.
+    let mut tokens: Vec<String> = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        let (_, core, suffix) = split_token(raw[i]);
+        let is_dash_fragment = !core.is_empty() && suffix.starts_with('-');
+        if is_dash_fragment {
+            let mut j = i + 1;
+            let mut all_fragments = true;
+            while j < raw.len() {
+                let (_, c2, s2) = split_token(raw[j]);
+                if !c2.is_empty() && s2.starts_with('-') {
+                    j += 1;
+                } else {
+                    all_fragments = c2.is_empty();
+                    break;
+                }
+            }
+            if !all_fragments || j < raw.len() {
+                let (_, full_core, _) = split_token(raw[j]);
+                let frag = core.to_lowercase();
+                let full = full_core.to_lowercase();
+                if !full.is_empty() && full.starts_with(&frag) {
+                    i = j;
+                    continue;
+                }
+            }
+        }
+        // "th th think" / "s s sorry": two short repeated pieces before a
+        // longer word that starts with them.
+        if !core.is_empty() && core.len() <= 3 && i + 2 < raw.len() {
+            let (_, c2, _) = split_token(raw[i + 1]);
+            let (_, c3, _) = split_token(raw[i + 2]);
+            let k1 = core.to_lowercase();
+            let k2 = c2.to_lowercase();
+            let k3 = c3.to_lowercase();
+            if k1 == k2 && k3.len() > k1.len() && k3.starts_with(&k1) {
+                i += 2;
+                continue;
+            }
+        }
+        tokens.push(raw[i].to_string());
+        i += 1;
+    }
+
+    // Pass 2: collapse repeated words and repeated short phrases, but never
+    // across a sentence break ("No. No. No." and "I think. I think." stay).
+    let mut out: Vec<String> = Vec::with_capacity(tokens.len());
+    let i_len = tokens.len();
+    let mut i = 0usize;
+    while i < i_len {
+        let key = token_key(&tokens[i]);
+        if key.is_empty() {
+            out.push(tokens[i].clone());
+            i += 1;
+            continue;
+        }
+        let mut count = 1usize;
+        while i + count < i_len
+            && token_key(&tokens[i + count]) == key
+            && !token_ends_sentence(&tokens[i + count - 1])
+        {
+            count += 1;
+        }
+        let drop_double = count == 2 && DOUBLE_STUTTER_WORDS.contains(&key.as_str());
+        if count >= 3 || drop_double {
+            let mut kept = tokens[i].clone();
+            let last_tok = &tokens[i + count - 1];
+            strip_clause_tail(&mut kept);
+            if token_ends_sentence(last_tok) && !token_ends_sentence(&kept) {
+                kept.push_str(split_token(last_tok).2);
+            }
+            out.push(kept);
+            i += count;
+            continue;
+        }
+        let mut collapsed_phrase = false;
+        for n in (2..=4).rev() {
+            if i + 2 * n > i_len {
+                continue;
+            }
+            // Do not merge two separate sentences that happen to repeat.
+            if (0..n).any(|k| token_ends_sentence(&tokens[i + k])) {
+                continue;
+            }
+            let mut same = true;
+            for k in 0..n {
+                let a = token_key(&tokens[i + k]);
+                let b = token_key(&tokens[i + n + k]);
+                if a.is_empty() || a != b {
+                    same = false;
+                    break;
+                }
+            }
+            if !same {
+                continue;
+            }
+            // Keep the first phrase; take sentence punctuation from the repeat
+            // and drop a dangling comma left by the first copy.
+            for k in 0..n {
+                out.push(tokens[i + k].clone());
+            }
+            let last_kept = out.len() - 1;
+            let last_dup = &tokens[i + 2 * n - 1];
+            let dup_suffix = split_token(last_dup).2.trim().to_string();
+            strip_clause_tail(&mut out[last_kept]);
+            if token_ends_sentence(last_dup) && !token_ends_sentence(&out[last_kept]) {
+                let suffix = if dup_suffix.is_empty() {
+                    last_dup.trim_start_matches(|c: char| c.is_alphanumeric() || c == '\'')
+                        .to_string()
+                } else {
+                    dup_suffix
+                };
+                out[last_kept].push_str(&suffix);
+            }
+            i += 2 * n;
+            collapsed_phrase = true;
+            break;
+        }
+        if collapsed_phrase {
+            continue;
+        }
+        out.push(tokens[i].clone());
+        i += 1;
+    }
+    out.join(" ")
+}
+
+fn split_sentences(line: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    while i < line.len() {
+        let Some(c) = line[i..].chars().next() else {
+            break;
+        };
+        let clen = c.len_utf8();
+        if !matches!(c, '.' | '?' | '!' | '…') {
+            i += clen;
+            continue;
+        }
+        // Do not split inside numbers like 3.5.
+        if c == '.' {
+            let prev_digit = i > 0 && line.as_bytes()[i - 1].is_ascii_digit();
+            let next_digit = i + clen < line.len() && line.as_bytes()[i + clen].is_ascii_digit();
+            if prev_digit && next_digit {
+                i += clen;
+                continue;
+            }
+        }
+        // Consume trailing closing quotes/brackets and repeated punctuation.
+        let mut end = i + clen;
+        while end < line.len() {
+            let Some(nc) = line[end..].chars().next() else {
+                break;
+            };
+            if matches!(nc, '.' | '?' | '!' | '…' | '"' | '\'' | ')' | ']' | '}' | '”' | '’') {
+                end += nc.len_utf8();
+            } else {
+                break;
+            }
+        }
+        let has_content = line[start..end].chars().any(|c| c.is_alphanumeric());
+        let split = has_content
+            && (end >= line.len()
+                || line[end..].chars().next().is_some_and(|c| c.is_whitespace()));
+        if split {
+            let piece = line[start..end].trim();
+            if !piece.is_empty() {
+                out.push(piece.to_string());
+            }
+            start = end;
+            while start < line.len() {
+                let Some(wc) = line[start..].chars().next() else {
+                    break;
+                };
+                if wc.is_whitespace() {
+                    start += wc.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            i = start;
+        } else {
+            i += clen;
+        }
+    }
+    let tail = line[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail.to_string());
+    }
+    out
+}
+
+fn strip_list_marker(line: &str) -> &str {
+    let t = line.trim();
+    if let Some(rest) = t.strip_prefix("• ").or_else(|| t.strip_prefix("- ")).or_else(|| t.strip_prefix("* ")) {
+        return rest.trim();
+    }
+    let bytes = t.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() && bytes[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i > 0 && i < bytes.len() && matches!(bytes[i], b'.' | b')') {
+        let rest = &t[i + 1..];
+        if rest.starts_with(' ') {
+            return rest.trim();
+        }
+    }
+    t
+}
+
+/// Turn a transcript into a list: one sentence per line, either with bullet
+/// dots (`"bullets"`) or sequential numbers (`"numbered"`). Anything else
+/// returns the text unchanged. Fallback used only when the local AI model is
+/// not available.
+pub fn format_output(text: &str, mode: &str) -> String {
+    let numbered = match mode {
+        "bullets" => false,
+        "numbered" => true,
+        _ => return text.to_string(),
+    };
+    let mut items: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let body = strip_list_marker(line);
+        if body.is_empty() {
+            continue;
+        }
+        for sentence in split_sentences(body) {
+            items.push(sentence);
+        }
+    }
+    if items.is_empty() {
+        return String::new();
+    }
+    if numbered {
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, s)| format!("{}. {s}", i + 1))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        items
+            .iter()
+            .map(|s| format!("• {s}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+const CONTRACTIONS: &[(&str, &str)] = &[
+    ("dont", "don't"),
+    ("doesnt", "doesn't"),
+    ("didnt", "didn't"),
+    ("cant", "can't"),
+    ("wont", "won't"),
+    ("isnt", "isn't"),
+    ("arent", "aren't"),
+    ("wasnt", "wasn't"),
+    ("werent", "weren't"),
+    ("havent", "haven't"),
+    ("hasnt", "hasn't"),
+    ("hadnt", "hadn't"),
+    ("couldnt", "couldn't"),
+    ("wouldnt", "wouldn't"),
+    ("shouldnt", "shouldn't"),
+    ("mustnt", "mustn't"),
+    ("neednt", "needn't"),
+    ("shant", "shan't"),
+    ("im", "I'm"),
+    ("ive", "I've"),
+    ("youre", "you're"),
+    ("theyre", "they're"),
+    ("weve", "we've"),
+    ("youll", "you'll"),
+    ("theyll", "they'll"),
+    ("itll", "it'll"),
+    ("thats", "that's"),
+    ("whats", "what's"),
+    ("whos", "who's"),
+    ("wheres", "where's"),
+    ("heres", "here's"),
+    ("theres", "there's"),
+];
+
+fn match_leading_case(src: &str, replacement: &str) -> String {
+    if src.chars().next().is_some_and(|c| c.is_uppercase()) {
+        let mut ch = replacement.chars();
+        match ch.next() {
+            Some(first) => first.to_uppercase().collect::<String>() + ch.as_str(),
+            None => String::new(),
+        }
+    } else {
+        replacement.to_string()
+    }
+}
+
+/// Does the next word need "an" instead of "a"? Based on the first sound,
+/// not only the first letter ("a user" but "an hour", "an apple").
+fn needs_an(next_word_lower: &str) -> bool {
+    let w = next_word_lower.trim_matches(|c: char| !c.is_alphanumeric());
+    let Some(first) = w.chars().next() else {
+        return false;
+    };
+    const SILENT_H: &[&str] = &["hour", "honest", "honor", "honour", "heir"];
+    if SILENT_H.iter().any(|p| w.starts_with(p)) {
+        return true;
+    }
+    if matches!(first, 'a' | 'e' | 'i' | 'o' | 'u') {
+        // "an onerous task" and "an oneiric image" keep the vowel sound.
+        if w.starts_with("oner") || w.starts_with("oneir") {
+            return true;
+        }
+        // Words that start with a vowel letter but a consonant sound
+        // ("a user", "a university", "a European", "a one-time").
+        const CONSONANT_SOUND: &[&str] = &[
+            "use", "usag", "usur", "usual", "utili", "utensil", "univers", "univ", "unit",
+            "unite", "unique", "uniform", "union", "unicorn", "unison", "unilat", "euro",
+            "eulog", "euph", "ukulele", "ubiquit", "ure", "uri", "one", "once",
+        ];
+        if CONSONANT_SOUND.iter().any(|p| w.starts_with(p)) {
+            return false;
+        }
+        return true;
+    }
+    false
+}
+
+/// Simple fallback English grammar fixes (a/an before the right sound, and
+/// missing apostrophes in common contractions) used only when the local AI
+/// text model is not installed.
+pub fn fix_grammar(text: &str) -> String {
+    let segs = segments(text);
+    let mut out = String::with_capacity(text.len() + 16);
+    for (i, seg) in segs.iter().enumerate() {
+        if !seg.word {
+            out.push_str(&seg.text);
+            continue;
+        }
+        let lower = seg.text.to_lowercase();
+        if let Some((_, rep)) = CONTRACTIONS.iter().find(|(k, _)| *k == lower) {
+            out.push_str(&match_leading_case(&seg.text, rep));
+            continue;
+        }
+        if lower == "a" || lower == "an" {
+            let next_word = segs[i + 1..]
+                .iter()
+                .find(|s| s.word)
+                .map(|s| s.text.to_lowercase());
+            if let Some(nx) = next_word {
+                let want_an = needs_an(&nx);
+                if lower == "a" && want_an {
+                    out.push_str(&match_leading_case(&seg.text, "an"));
+                    continue;
+                }
+                if lower == "an" && !want_an {
+                    out.push_str(&match_leading_case(&seg.text, "a"));
+                    continue;
+                }
+            }
+        }
+        out.push_str(&seg.text);
+    }
+    out
 }
 
 /// Conservative English casing repairs: standalone "i" and its contractions,
@@ -415,30 +878,60 @@ pub fn apply_replacements(text: &str, replacements: &[Replacement]) -> String {
     out
 }
 
-/// Full cleanup pipeline for one dictation transcript.
+/// Full cleanup pipeline for one dictation transcript. When a smart feature
+/// is on and the local AI model is installed, the model rewrites the text
+/// (grammar, spoken commands, smart list detection). Otherwise the simple
+/// rule-based fallbacks run.
 pub fn process(text: &str, language: &str, settings: &Settings) -> String {
     let mut out = text.trim().to_string();
     if out.is_empty() {
         return out;
     }
+    let mut smart_done = false;
     if settings.cleanup_enabled {
         let lang = language.trim().to_ascii_lowercase();
         let english = lang.is_empty() || lang.starts_with("en");
         if settings.remove_filler_words && english {
             out = remove_fillers(&out);
         }
+        if settings.remove_stutters && !out.is_empty() {
+            out = collapse_stutters(&out);
+        }
+        // Spoken commands ("comma", "bulleted", "new line", ...) are exact words,
+        // so they are converted first and reliably; the AI model then polishes
+        // grammar and detects list structure on the result.
         if settings.spoken_formatting && english && !out.is_empty() {
             out = apply_spoken_formatting(&out);
         }
-        if settings.fix_casing && english && !out.is_empty() {
-            out = fix_english_casing(&out);
+        if !out.is_empty() && crate::smart::needed(settings) {
+            if let Some(smart) = crate::smart::rewrite(&out, language, settings) {
+                if !smart.trim().is_empty() {
+                    out = smart.trim().to_string();
+                    smart_done = true;
+                }
+            }
+        }
+        if !smart_done {
+            if settings.fix_grammar && english && !out.is_empty() {
+                out = fix_grammar(&out);
+            }
+            if settings.fix_casing && english && !out.is_empty() {
+                out = fix_english_casing(&out);
+            }
         }
         if !settings.replacements.is_empty() && !out.is_empty() {
             out = apply_replacements(&out, &settings.replacements);
         }
     }
+    if !smart_done && !out.is_empty() {
+        out = format_output(&out, &settings.output_format);
+    }
     out = out.trim().to_string();
-    if !out.is_empty() && settings.append_trailing_space && !out.ends_with(char::is_whitespace) {
+    if !out.is_empty()
+        && settings.output_format == "plain"
+        && settings.append_trailing_space
+        && !out.ends_with(char::is_whitespace)
+    {
         out.push(' ');
     }
     out
@@ -515,6 +1008,98 @@ mod tests {
         assert_eq!(apply_replacements("jet hubby", &reps), "jet hubby");
         assert_eq!(apply_replacements("Jet, Hub", &reps), "Jet, Hub");
         assert_eq!(apply_replacements("um ok", &reps), " ok");
+    }
+
+    #[test]
+    fn stutters_and_repeated_words_are_removed() {
+        assert_eq!(collapse_stutters("th- th- think about it"), "think about it");
+        assert_eq!(collapse_stutters("th th think about it"), "think about it");
+        assert_eq!(collapse_stutters("I I I think so"), "I think so");
+        assert_eq!(collapse_stutters("the the cat sat"), "the cat sat");
+        assert_eq!(collapse_stutters("I think I think we should go"), "I think we should go");
+        assert_eq!(collapse_stutters("very very good"), "very very good");
+        assert_eq!(collapse_stutters("no no do not"), "no no do not");
+        assert_eq!(collapse_stutters("so so so good"), "so good");
+        assert_eq!(collapse_stutters("Check data doc doc doc documentation"), "Check data doc documentation");
+        assert_eq!(collapse_stutters("No NO no NO no"), "No");
+        // Separate sentences that repeat are left alone.
+        assert_eq!(collapse_stutters("No. No. No."), "No. No. No.");
+        assert_eq!(collapse_stutters("I think. I think."), "I think. I think.");
+        // Punctuation from the repeat is kept; no dangling comma is left.
+        assert_eq!(collapse_stutters("I think, I think."), "I think.");
+        assert_eq!(collapse_stutters("I think I think."), "I think.");
+        // Line breaks are kept.
+        assert_eq!(
+            collapse_stutters("I I I think.\nNext line."),
+            "I think.\nNext line."
+        );
+    }
+
+    #[test]
+    fn grammar_handles_tricky_a_and_an() {
+        assert_eq!(fix_grammar("a uninformed person"), "an uninformed person");
+        assert_eq!(fix_grammar("an onerous task"), "an onerous task");
+        assert_eq!(fix_grammar("a one-time deal"), "a one-time deal");
+        assert_eq!(fix_grammar("an university and a idea"), "a university and an idea");
+        assert_eq!(fix_grammar("a European city"), "a European city");
+    }
+
+    #[test]
+    fn grammar_fixes_a_an_and_contractions() {
+        assert_eq!(fix_grammar("i dont have a apple"), "i don't have an apple");
+        assert_eq!(fix_grammar("a user and an hour"), "a user and an hour");
+        assert_eq!(fix_grammar("an cat and a idea"), "a cat and an idea");
+        assert_eq!(fix_grammar("Dont forget a umbrella"), "Don't forget an umbrella");
+        assert_eq!(fix_grammar("thats what im saying"), "that's what I'm saying");
+        let mut s = settings();
+        s.fix_casing = false;
+        s.remove_filler_words = false;
+        s.remove_stutters = false;
+        assert_eq!(process("i dont have a apple", "en", &s), "i don't have an apple");
+        s.fix_grammar = false;
+        assert_eq!(process("i dont have a apple", "en", &s), "i dont have a apple");
+    }
+
+    #[test]
+    fn output_formatter_makes_lists() {
+        assert_eq!(
+            format_output("Buy milk. Call mom! Do laundry?", "bullets"),
+            "• Buy milk.\n• Call mom!\n• Do laundry?"
+        );
+        assert_eq!(
+            format_output("First step. Second step. Third step.", "numbered"),
+            "1. First step.\n2. Second step.\n3. Third step."
+        );
+        assert_eq!(format_output("3.5 hours is fine", "bullets"), "• 3.5 hours is fine");
+        assert_eq!(format_output("keep me", "plain"), "keep me");
+        // Multi-byte text (accented letters, ellipsis) must not crash or repeat.
+        assert_eq!(
+            format_output("Café is nice. Next one. Très bien.", "bullets"),
+            "• Café is nice.\n• Next one.\n• Très bien."
+        );
+        assert_eq!(
+            format_output("ééé. A B. C D. … Next item here.", "numbered"),
+            "1. ééé.\n2. A B.\n3. C D.\n4. … Next item here."
+        );
+    }
+
+    #[test]
+    fn spoken_bullet_commands_and_format_setting() {
+        assert_eq!(
+            apply_spoken_formatting("milk bullet point eggs bullet point bread"),
+            "milk\n• eggs\n• bread"
+        );
+        // Speech models often punctuate the command words themselves.
+        assert_eq!(
+            apply_spoken_formatting("Hello, comma, world. Period. New line. This is a test. Period."),
+            "Hello, world.\nThis is a test."
+        );
+        let mut s = settings();
+        s.output_format = "numbered".into();
+        assert_eq!(process("First item. Second item.", "en", &s), "1. First item.\n2. Second item.");
+        s.output_format = "plain".into();
+        s.remove_stutters = false;
+        assert_eq!(process("I I I think", "en", &s), "I I I think");
     }
 
     #[test]

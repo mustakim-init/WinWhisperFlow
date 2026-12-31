@@ -148,8 +148,13 @@ impl AppView {
                     .gap_2()
                     .flex_wrap()
                     .child(badge_soft(source_label(&e.source), color))
-                    .child(badge_soft(history::action_label(&e.action), p.muted_fg))
-                    .when(e.favorite, |d| d.child(badge_soft("Starred", p.warning)))
+                    .child(badge_soft(meta_label.clone(), p.muted_fg))
+                    .when(e.confidence > 0.0, |d| {
+                        d.child(badge_soft(
+                            format!("{:.0}%", e.confidence * 100.0),
+                            p.muted_fg,
+                        ))
+                    })
                     .child(widgets::text(e.timestamp.clone(), 12.0, p.muted_fg)),
             )
             .child(
@@ -206,24 +211,6 @@ impl AppView {
             )
         };
 
-        let mut meta_card = widgets::card_tight(p)
-            .child(widgets::kv("Captured", e.timestamp.clone(), p))
-            .child(widgets::kv("Source", source_label(&e.source), p))
-            .child(widgets::kv("Action", history::action_label(&e.action), p))
-            .child(widgets::kv("Language", meta_label, p))
-            .child(widgets::kv(
-                "Starred",
-                if e.favorite { "Yes" } else { "No" },
-                p,
-            ));
-        if e.confidence > 0.0 {
-            meta_card = meta_card.child(widgets::kv(
-                "Confidence",
-                format!("{:.0}%", e.confidence * 100.0),
-                p,
-            ));
-        }
-
         let mut scroll = div()
             .flex()
             .flex_col()
@@ -232,8 +219,7 @@ impl AppView {
             .max_w(px(760.))
             .w_full()
             .child(header)
-            .child(text_block)
-            .child(meta_card);
+            .child(text_block);
 
         if let Some(audio) = &e.audio_path {
             let path = audio.clone();
@@ -241,7 +227,7 @@ impl AppView {
             let audio_card = widgets::card(p)
                 .child(widgets::section_title("Saved recording", p))
                 .child(widgets::text(
-                    "The audio for this capture was kept on this PC. Only this app deletes it, and only when you delete the capture.",
+                    "Kept on this PC until you delete this capture.",
                     12.0,
                     p.muted_fg,
                 ))
@@ -328,7 +314,15 @@ impl AppView {
                             .min_w(px(0.))
                             .child(div().w(px(280.)).child(self.search_input.clone()))
                             .child(widgets::text(
-                                format!("{} of {} captures", filtered.len(), self.history.len()),
+                                if self.search_query.trim().is_empty() && !starred_only {
+                                    match self.history.len() {
+                                        0 => "No captures".to_string(),
+                                        1 => "1 capture".to_string(),
+                                        n => format!("{n} captures"),
+                                    }
+                                } else {
+                                    format!("{} of {}", filtered.len(), self.history.len())
+                                },
                                 12.0,
                                 p.muted_fg,
                             )),
@@ -426,16 +420,16 @@ impl AppView {
         let mut rows = div().flex().flex_col();
         if filtered.is_empty() {
             rows = rows.child(widgets::empty_state(
-                "No captures",
+                super::icons::HISTORY,
                 if self.history.is_empty() {
-                    "Nothing here yet"
+                    "No captures yet"
                 } else {
                     "No matches"
                 },
                 if self.history.is_empty() {
-                    "Transcriptions you make will be saved here automatically."
+                    "Transcriptions you make are saved here."
                 } else {
-                    "Try a different search, turn off Starred only, or clear the search box."
+                    "Try a different search or turn off Starred only."
                 },
                 &p,
             ));
@@ -588,9 +582,9 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .child(widgets::empty_state(
+                        super::icons::MIC,
                         "Pick a capture",
-                        "Choose something from the list",
-                        "Click a capture on the left to read, edit, star or play its recording.",
+                        "Choose one on the left to read, edit, star or play it.",
                         &p,
                     )),
             )

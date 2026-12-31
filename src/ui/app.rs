@@ -3,14 +3,15 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    div, prelude::*, px, rgb, App, ClickEvent, Context, Div, Entity, FocusHandle,
-    Focusable, FontWeight, KeyDownEvent, Keystroke, ScrollHandle, SharedString, Window,
+    div, prelude::*, px, rgb, App, ClickEvent, Context, CursorStyle, Div, Entity, FocusHandle,
+    Focusable, FontWeight, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ScrollHandle, SharedString, Window,
 };
 use serde_json::{json, Value};
 
 use super::text_input::TextInput;
 use super::theme::{palette_of, Palette, ThemeGlobal};
-use super::widgets::{self, badge_soft, BtnKind};
+use super::widgets::{self, BtnKind};
 use crate::history::HistoryEntry;
 use crate::hotkey;
 use crate::models::{self, DownloadProgress, ModelInfo};
@@ -273,6 +274,8 @@ pub struct AppView {
     pub(crate) toast_seq: u64,
     pub(crate) update: UpdateSnapshot,
     pub(crate) tuning_open: bool,
+    pub(crate) sidebar_width: f32,
+    pub(crate) sidebar_dragging: bool,
     pub(crate) search_input: Entity<TextInput>,
     pub(crate) search_query: String,
     pub(crate) file_input: Entity<TextInput>,
@@ -332,7 +335,7 @@ impl AppView {
 
         let search_input = cx.new(|cx| TextInput::new(cx, "Search captures..."));
         let file_input = cx.new(|cx| {
-            TextInput::new(cx, "Choose an audio or video file, or paste a path...")
+            TextInput::new(cx, "Drop an audio or video file here, or paste a path...")
         });
         let hotwords_input = cx.new(|cx| TextInput::new(cx, "Optional words or names to bias..."));
         let initial_hotwords = settings.hotwords.clone().unwrap_or_default();
@@ -396,6 +399,8 @@ impl AppView {
             toast_seq: 0,
             update: svc.update_snapshot(),
             tuning_open: false,
+            sidebar_width: settings.sidebar_width as f32,
+            sidebar_dragging: false,
             search_input,
             search_query: String::new(),
             file_input,
@@ -503,6 +508,7 @@ impl AppView {
             self.settings_rev_seen = self.svc.settings_revision();
             changed = true;
         }
+
 
         let hotwords_changed =
             self.hotwords_input.read(cx).content() != self.hotwords_last_synced.as_str();
@@ -762,6 +768,9 @@ impl AppView {
     pub fn reload_settings(&mut self, cx: &mut Context<Self>) {
         self.settings = self.svc.settings();
         self.settings_rev_seen = self.svc.settings_revision();
+        if !self.sidebar_dragging {
+            self.sidebar_width = self.settings.sidebar_width as f32;
+        }
         let mirror = self.settings.hf_mirror.clone();
         self.hf_mirror_synced = mirror.clone();
         self.hf_mirror_input.update(cx, |i, cx| i.set_text(&mirror, cx));
@@ -880,8 +889,66 @@ impl AppView {
         }
     }
 
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> Div {
+    fn on_root_mouse_move(
+        &mut self,
+        event: &MouseMoveEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.sidebar_dragging {
+            return;
+        }
+        let next = event.position.x.as_f32().clamp(176.0, 340.0);
+        if (next - self.sidebar_width).abs() > 0.5 {
+            self.sidebar_width = next;
+            cx.notify();
+        }
+    }
+
+    fn on_root_mouse_up(
+        &mut self,
+        _event: &MouseUpEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.sidebar_dragging {
+            return;
+        }
+        self.sidebar_dragging = false;
+        let width = self.sidebar_width.round();
+        self.sidebar_width = width as f32;
+        self.svc.set_setting("sidebar_width", &json!(width));
+        self.reload_settings(cx);
+    }
+
+    fn sidebar_status(&self, p: &Palette) -> (u32, String, u32) {
+        if self.status_variant == "error"
+            && !self.status.is_empty()
+            && !self.status.eq_ignore_ascii_case("ready")
+        {
+            return (p.destructive, self.status.clone(), p.destructive);
+        }
+        if self.model_state.loading {
+            return (p.warning, "Loading model...".to_string(), p.muted_fg);
+        }
+        if let Some(id) = &self.model_state.model_id {
+            let backend = self.model_state.backend.trim();
+            let text = if backend.is_empty() {
+                models::display_name(id)
+            } else {
+                format!("{} · {}", models::display_name(id), backend)
+            };
+            return (p.success, text, p.muted_fg);
+        }
+        if self.model_state.standby {
+            return (p.muted_fg, "Resting to save memory".to_string(), p.muted_fg);
+        }
+        (p.muted_fg, "No model loaded".to_string(), p.muted_fg)
+    }
+
+    fn render_sidebar(&mut self, cx: &mut Context<Self>) -> Div {
         let p = self.palette;
+        let width = self.sidebar_width.clamp(176.0, 340.0);
         let nav_items = [
             (View::Dictate, super::icons::MIC, "Dictate"),
             (View::Captures, super::icons::HISTORY, "Captures"),
@@ -893,7 +960,7 @@ impl AppView {
             .flex()
             .flex_col()
             .items_start()
-            .w(px(214.))
+            .w(px(width))
             .h_full()
             .flex_none()
             .bg(rgb(p.sidebar))
@@ -906,24 +973,13 @@ impl AppView {
             .gap(px(9.))
             .px(px(8.))
             .mb_5()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(24.))
-                    .rounded(px(7.))
-                    .bg(rgb(p.accent))
-                    .text_color(rgb(p.accent_fg))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::BOLD)
-                    .child("W"),
-            )
+            .child(widgets::app_logo(24.0, 6.0, &p))
             .child(
                 div()
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(p.fg))
+                    .whitespace_nowrap()
                     .child("WinWhisperFlow"),
             );
         nav = nav.child(logo);
@@ -960,6 +1016,9 @@ impl AppView {
                         } else {
                             FontWeight::NORMAL
                         })
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .child(label),
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -969,25 +1028,8 @@ impl AppView {
             nav = nav.child(item);
         }
         nav = nav.child(div().flex_1());
-        let dot_color = if self.model_state.loading {
-            p.warning
-        } else if self.model_state.model_id.is_some() {
-            p.success
-        } else if self.model_state.standby {
-            p.muted_fg
-        } else {
-            p.muted_fg
-        };
-        let status_text = if self.model_state.loading {
-            "Loading model".to_string()
-        } else if let Some(id) = &self.model_state.model_id {
-            format!("{} ready", models::display_name(id))
-        } else if self.model_state.standby {
-            "Resting to save memory".to_string()
-        } else {
-            "No model loaded".to_string()
-        };
-        nav.child(
+        let (dot_color, status_text, text_color) = self.sidebar_status(&p);
+        nav = nav.child(
             div()
                 .flex()
                 .items_center()
@@ -996,106 +1038,66 @@ impl AppView {
                 .px(px(10.))
                 .pb_4()
                 .pt_2()
-                .child(div().size(px(7.)).rounded_full().bg(rgb(dot_color)))
+                .child(div().size(px(7.)).rounded_full().bg(rgb(dot_color)).flex_none())
                 .child(
                     div()
                         .text_size(px(11.5))
-                        .text_color(rgb(p.muted_fg))
+                        .text_color(rgb(text_color))
                         .child(status_text)
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_ellipsis(),
                 ),
-        )
+        );
+
+        // Drag handle on the sidebar's right edge; width is remembered in settings.
+        let handle = div()
+            .id("sidebar-resize")
+            .flex()
+            .flex_none()
+            .w(px(5.))
+            .h_full()
+            .cursor(CursorStyle::ResizeLeftRight)
+            .hover(|s| s.bg(rgb(p.border)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    this.sidebar_dragging = true;
+                    cx.notify();
+                }),
+            );
+
+        div()
+            .flex()
+            .flex_row()
+            .items_stretch()
+            .h_full()
+            .flex_none()
+            .child(nav)
+            .child(handle)
     }
 
-    fn view_meta(&self) -> (&'static str, &'static str) {
+    fn view_title(&self) -> &'static str {
         match self.view {
-            View::Dictate => (
-                "Dictate",
-                "Speak, and your words appear in any app. Everything stays on this PC.",
-            ),
-            View::Captures => (
-                "Captures",
-                "Every transcription is saved here. Copy, review, or remove them.",
-            ),
-            View::Models => (
-                "Models",
-                "Choose the speech model. Bigger models are more accurate but slower.",
-            ),
-            View::PhoneMic => (
-                "Phone Mic",
-                "Use your phone as a wireless microphone for this PC.",
-            ),
-            View::Settings => (
-                "Settings",
-                "Tune how WinWhisperFlow looks, listens, and behaves.",
-            ),
+            View::Dictate => "Dictate",
+            View::Captures => "Captures",
+            View::Models => "Models",
+            View::PhoneMic => "Phone Mic",
+            View::Settings => "Settings",
         }
     }
 
     fn render_header(&self) -> Div {
         let p = self.palette;
-        let (heading, sub) = self.view_meta();
-        let model_label = match &self.model_state.model_id {
-            Some(id) if self.model_state.loading => format!("Loading {}...", models::display_name(id)),
-            Some(id) => models::display_name(id),
-            None if self.model_state.loading => "Loading...".into(),
-            None if self.model_state.standby => "Resting".into(),
-            None => "No model".into(),
-        };
-        let backend_label = if self.model_state.backend.is_empty() {
-            "Rust"
-        } else {
-            self.model_state.backend.as_str()
-        };
         div()
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
-            .h(px(64.))
+            .h(px(56.))
             .px(px(24.))
             .flex_none()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .flex_1()
-                    .min_w(px(0.))
-                    .child(widgets::title(heading, &p))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .line_height(px(17.))
-                            .text_color(rgb(p.muted_fg))
-                            .whitespace_nowrap()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(sub),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .flex_none()
-                    .child(badge_soft(
-                        format!("{backend_label} · {model_label}"),
-                        if self.model_state.model_id.is_some() || self.model_state.loading {
-                            p.accent
-                        } else {
-                            p.muted_fg
-                        },
-                    ))
-                    .child(widgets::status_pill(
-                        self.status.clone(),
-                        &self.status_variant,
-                        &p,
-                    )),
-            )
+            .child(widgets::title(self.view_title(), &p))
     }
 
     fn render_update_banner(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -1422,6 +1424,9 @@ impl Render for AppView {
             .track_focus(&self.focus_handle)
             .key_context("AppRoot")
             .on_key_down(cx.listener(Self::on_root_key_down))
+            .on_mouse_move(cx.listener(Self::on_root_mouse_move))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_root_mouse_up))
             .relative()
             .flex()
             .size_full()

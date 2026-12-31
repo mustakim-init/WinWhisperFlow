@@ -23,8 +23,8 @@ mod imp {
         SWP_NOSIZE, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WINDOW_STYLE, WM_DESTROY,
         WM_LBUTTONDBLCLK, WM_LBUTTONUP, WS_BORDER, WS_CAPTION, WS_DLGFRAME, WS_MAXIMIZEBOX,
         WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, SendMessageW,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, ICON_BIG, ICON_SMALL, WM_SETICON,
     };
     use windows::Win32::UI::WindowsAndMessaging::{HICON, WM_APP};
 
@@ -336,6 +336,38 @@ mod imp {
             .ok();
     }
 
+    /// Give the main window the app icon (title bar, Alt-Tab and taskbar).
+    /// The exe carries no embedded icon resource, so Windows would otherwise
+    /// fall back to the generic default icon.
+    pub fn apply_main_window_icon() {
+        let Some(hwnd) = find_window(MAIN_TITLE) else {
+            return;
+        };
+        let Some(path) = crate::paths::asset_dir("Icon.ico") else {
+            return;
+        };
+        let w = wide(&path.to_string_lossy());
+        unsafe {
+            for (kind, size) in [(ICON_SMALL, 16), (ICON_BIG, 32)] {
+                if let Ok(handle) = LoadImageW(
+                    None,
+                    PCWSTR(w.as_ptr()),
+                    IMAGE_ICON,
+                    size,
+                    size,
+                    LR_LOADFROMFILE,
+                ) {
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(handle.0 as isize)),
+                    );
+                }
+            }
+        }
+    }
+
     pub fn apply_overlay_styles(hwnd: HWND) {
         unsafe {
             let current =
@@ -411,6 +443,7 @@ mod imp {
     }
     pub fn apply_overlay_styles(_hwnd: ()) {}
     pub fn set_overlay_visible(_visible: bool) {}
+    pub fn apply_main_window_icon() {}
 }
 
 #[cfg(not(target_os = "windows"))]

@@ -204,19 +204,7 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .size(px(48.))
-                            .rounded_lg()
-                            .bg(rgb(p.accent))
-                            .text_size(px(24.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(p.accent_fg))
-                            .child("W"),
-                    )
+                    .child(widgets::app_logo(48.0, 10.0, p))
                     .child(
                         div()
                             .flex()
@@ -239,7 +227,7 @@ impl AppView {
                 "Speech recognition runs locally on your processor or graphics card. Nothing is uploaded.",
             ))
             .child(bullet(
-                "Quick 3-step setup",
+                "Quick 4-step setup",
                 "Check your microphone, choose your language, and get a speech model.",
             ))
     }
@@ -318,15 +306,20 @@ impl AppView {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .min_w(px(0.))
+                    .flex_shrink(1.0)
                     .child(make_arrow("onb-mic-prev", "<", -1, p, cx))
                     .child(
                         div()
-                            .w(px(260.))
-                            .flex()
-                            .justify_center()
+                            .min_w(px(0.))
+                            .max_w(px(220.))
+                            .flex_1()
                             .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(rgb(p.fg))
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
                             .child(current_name),
                     )
                     .child(make_arrow("onb-mic-next", ">", 1, p, cx)),

@@ -209,11 +209,16 @@ pub struct Settings {
     // --- text cleanup & output ---
     pub cleanup_enabled: bool,
     pub remove_filler_words: bool,
+    pub remove_stutters: bool,
     pub spoken_formatting: bool,
     pub fix_casing: bool,
+    /// Smart grammar fixing with the local AI text model (simple rules are the fallback).
+    pub fix_grammar: bool,
     pub replacements: Vec<Replacement>,
     pub append_trailing_space: bool,
     pub auto_submit: bool,
+    /// "plain", "bullets" or "numbered".
+    pub output_format: String,
     // --- paste behaviour ---
     /// "ctrl_v" (default) or "shift_insert".
     pub paste_method: String,
@@ -248,6 +253,8 @@ pub struct Settings {
     pub hf_mirror: String,
     /// Optional HTTP proxy URL for model downloads (e.g. http://127.0.0.1:7890).
     pub http_proxy: String,
+    /// Width of the navigation sidebar in logical pixels (drag its right edge).
+    pub sidebar_width: f64,
 }
 
 impl Default for Settings {
@@ -275,11 +282,14 @@ impl Default for Settings {
             model_unload_secs: 300,
             cleanup_enabled: true,
             remove_filler_words: true,
+            remove_stutters: true,
             spoken_formatting: false,
             fix_casing: true,
+            fix_grammar: true,
             replacements: Vec::new(),
             append_trailing_space: false,
             auto_submit: false,
+            output_format: "plain".into(),
             paste_method: "ctrl_v".into(),
             restore_clipboard: false,
             paste_delay_ms: 80,
@@ -297,6 +307,7 @@ impl Default for Settings {
             keep_recordings: false,
             hf_mirror: String::new(),
             http_proxy: String::new(),
+            sidebar_width: 214.0,
         }
     }
 }
@@ -381,7 +392,11 @@ impl Settings {
             self.history_retention_days = 0;
         }
         self.replacements = sanitize_replacements(std::mem::take(&mut self.replacements));
+        if !matches!(self.output_format.as_str(), "bullets" | "numbered") {
+            self.output_format = "plain".into();
+        }
         self.model_unload_secs = self.model_unload_secs.min(86_400);
+        self.sidebar_width = clamp_finite(self.sidebar_width, 176.0, 340.0);
         self.voice_profile.clamp();
         self.music_profile.clamp();
     }
@@ -570,6 +585,25 @@ pub fn apply_flat_setting(settings: &mut Settings, key: &str, value: &Value) -> 
                 settings.remove_filler_words = b;
             }
         }
+        "remove_stutters" => {
+            if let Some(b) = value.as_bool() {
+                settings.remove_stutters = b;
+            }
+        }
+        "output_format" => {
+            if let Some(s) = value.as_str() {
+                settings.output_format = match s {
+                    "bullets" => "bullets".into(),
+                    "numbered" => "numbered".into(),
+                    _ => "plain".into(),
+                };
+            }
+        }
+        "fix_grammar" => {
+            if let Some(b) = value.as_bool() {
+                settings.fix_grammar = b;
+            }
+        }
         "spoken_formatting" => {
             if let Some(b) = value.as_bool() {
                 settings.spoken_formatting = b;
@@ -622,6 +656,11 @@ pub fn apply_flat_setting(settings: &mut Settings, key: &str, value: &Value) -> 
         "http_proxy" => {
             if let Some(s) = value.as_str() {
                 settings.http_proxy = s.to_string();
+            }
+        }
+        "sidebar_width" => {
+            if let Some(n) = value.as_f64() {
+                settings.sidebar_width = n;
             }
         }
         "shortcut_mode" => {
@@ -712,6 +751,42 @@ mod tests {
         assert!(s.voice_profile.condition_on_previous_text);
         assert_eq!(s.model_unload_secs, 300);
         assert!(s.auto_paste);
+    }
+
+    #[test]
+    fn cleanup_toggles_apply_and_sanitize() {
+        let mut s = Settings::default();
+        assert!(s.remove_stutters);
+        assert!(s.fix_grammar);
+        assert_eq!(s.output_format, "plain");
+        assert!(apply_flat_setting(&mut s, "remove_stutters", &json!(false)));
+        assert!(apply_flat_setting(&mut s, "fix_grammar", &json!(false)));
+        assert!(apply_flat_setting(&mut s, "output_format", &json!("numbered")));
+        assert!(apply_flat_setting(&mut s, "cleanup_enabled", &json!(false)));
+        s.sanitize();
+        assert!(!s.remove_stutters);
+        assert!(!s.fix_grammar);
+        assert!(!s.cleanup_enabled);
+        assert_eq!(s.output_format, "numbered");
+        apply_flat_setting(&mut s, "output_format", &json!("weird"));
+        assert_eq!(s.output_format, "plain");
+    }
+
+    #[test]
+    fn old_settings_with_removed_ai_keys_still_load() {
+        let dir = std::env::temp_dir().join(format!("wwf-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(
+            &path,
+            r#"{"ai_endpoint":"http://127.0.0.1:11434/v1","ai_api_key":"secret","fix_grammar":false,"settings_rev":2}"#,
+        )
+        .unwrap();
+        let s = Settings::load_from(&path);
+        assert!(!s.fix_grammar);
+        assert_eq!(s.output_format, "plain");
+        let raw = fs::read_to_string(&path).unwrap_or_default();
+        let _ = raw;
     }
 
     #[test]
