@@ -12,6 +12,16 @@ WinWhisper Flow sits in the tray and waits for a hotkey. Press it, say what you 
 
 It also transcribes audio and video files, pulls lyrics out of songs, and can use your phone as a wireless microphone over your local network.
 
+## Screenshots
+
+| Dictate | Models |
+|---|---|
+| ![Dictate page with the Voice, File and Music tabs](docs/screenshots/dictate.png) | ![Models page with the suggested model, storage folder and Whisper models](docs/screenshots/models.png) |
+| Phone mic | Settings |
+| ![Phone mic page with a QR code and connection status](docs/screenshots/phone.png) | ![Settings, General tab](docs/screenshots/settings-general.png) |
+
+![Settings, Transcription tab with the text cleanup switches](docs/screenshots/settings-transcription.png)
+
 ## What it does
 
 **Dictation.** A global hotkey (Ctrl + Alt + S by default) starts and stops recording. You can use it as a toggle, hold it to talk, or hold-or-tap, and change the key in Settings. The result is typed into the focused app, or copied to the clipboard if you turn pasting off. There are optional shortcuts for pasting the last result again and for cancelling a recording.
