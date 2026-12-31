@@ -36,6 +36,12 @@ if ($VulkanSdk -and (Test-Path $VulkanSdk)) {
     if ($env:PATH -notlike "*$VulkanSdk\Bin*") {
         $env:PATH = "$VulkanSdk\Bin;$env:PATH"
     }
+    # MSVC's link.exe resolves the `vulkan-1` system lib from LIB, and extracted
+    # (portable) SDKs do not register their Lib dir there.
+    $VkLibDir = Join-Path $VulkanSdk "Lib"
+    if ((Test-Path $VkLibDir) -and ($env:LIB -notlike "*$VkLibDir*")) {
+        $env:LIB = if ($env:LIB) { "$VkLibDir;$env:LIB" } else { $VkLibDir }
+    }
 }
 
 $NativePrefix = Join-Path $ProjectRoot ".native\transcribe"

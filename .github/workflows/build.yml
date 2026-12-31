@@ -47,6 +47,11 @@ jobs:
           '@ | Set-Content -Path (Join-Path $spirvDir "SPIRV-HeadersConfig.cmake") -Encoding ASCII
           "CMAKE_PREFIX_PATH=$vkCmake;$env:VULKAN_SDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "CMAKE_ARGS=-DGGML_NATIVE=OFF -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          # The speech engine links vulkan-1.lib by name; MSVC's link.exe only
+          # looks for it on the LIB search path, so expose the SDK's Lib dir.
+          $vkLib = Join-Path $env:VULKAN_SDK "Lib"
+          $libEnv = if ($env:LIB) { "$vkLib;$env:LIB" } else { $vkLib }
+          "LIB=$libEnv" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Unit tests
         run: cargo test --locked
