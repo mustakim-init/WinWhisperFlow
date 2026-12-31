@@ -53,6 +53,25 @@ jobs:
           $libEnv = if ($env:LIB) { "$vkLib;$env:LIB" } else { $vkLib }
           "LIB=$libEnv" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Install Vulkan runtime loader
+        shell: pwsh
+        run: |
+          # The extracted SDK only ships the import library (Lib\vulkan-1.lib);
+          # the loader DLL lives in the separate VulkanRT package. Every binary
+          # linked with the Vulkan backend imports vulkan-1.dll at load time, so
+          # it has to be on PATH or cargo test cannot even start the test exe
+          # (STATUS_DLL_NOT_FOUND) on a runner without GPU drivers.
+          $rtZip = Join-Path $env:RUNNER_TEMP "vulkanrt.zip"
+          $rtDir = Join-Path $env:RUNNER_TEMP "vulkanrt"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanRT-1.4.309.0-Components.zip" -OutFile $rtZip
+          Expand-Archive -Path $rtZip -DestinationPath $rtDir -Force
+          $dll = Get-ChildItem -Path $rtDir -Recurse -Filter "vulkan-1.dll" | Where-Object { $_.Directory.Name -eq "x64" } | Select-Object -First 1
+          if (-not $dll) { throw "vulkan-1.dll (x64) not found in the VulkanRT package" }
+          $loaderDir = Join-Path $PWD ".native\vulkan-runtime"
+          New-Item -ItemType Directory -Force -Path $loaderDir | Out-Null
+          Copy-Item $dll.FullName (Join-Path $loaderDir "vulkan-1.dll") -Force
+          $loaderDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - name: Unit tests
         run: cargo test --locked
 
