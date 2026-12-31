@@ -18,9 +18,14 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Install Vulkan SDK
+        # Pinned on purpose: this action unpacks the Windows installer with 7z,
+        # and SDK 1.4.313.0+ changed the installer layout so Include/ and Lib/
+        # are no longer extracted (only Bin/), which makes CMake's FindVulkan
+        # fail with "missing: Vulkan_LIBRARY Vulkan_INCLUDE_DIR".
+        # 1.4.309.0 is the newest SDK that still extracts with headers + libs.
         uses: humbletim/install-vulkan-sdk@v1.2
         with:
-          version: latest
+          version: 1.4.309.0
           cache: true
 
       - name: Build portable package (pure Rust + GPUI)
