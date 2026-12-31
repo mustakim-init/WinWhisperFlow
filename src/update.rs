@@ -4,6 +4,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "windows"))]
 use std::process::Command;
+#[cfg(target_os = "windows")]
+use std::process::Stdio;
 use std::time::Duration;
 
 use crate::platform::hidden_command;
@@ -140,17 +142,26 @@ pub fn download_and_extract<F: FnMut(u32)>(
 #[cfg(target_os = "windows")]
 fn extract_zip(zip_path: &Path, extract_dir: &Path) -> Result<(), String> {
     let ps = format!(
-        "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+        "$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
         zip_path.to_string_lossy().replace('\'', "''"),
         extract_dir.to_string_lossy().replace('\'', "''")
     );
-    let status = hidden_command("powershell.exe")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
-        .status()
+    // Capture the output (and give the child a null stdin) instead of letting
+    // PowerShell inherit the GUI app's std handles: inherited or closed handles
+    // from a terminal launch can make PowerShell fail before extracting.
+    let out = hidden_command("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+        .output()
         .map_err(|e| format!("Could not start PowerShell to extract update: {e}"))?;
-    if !status.success() {
+    if !out.status.success() {
         let _ = fs::remove_dir_all(update_temp_dir());
-        return Err("Update archive could not be extracted.".into());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let detail = stderr.trim();
+        return Err(if detail.is_empty() {
+            format!("Update archive could not be extracted (exit code {:?}).", out.status.code())
+        } else {
+            format!("Update archive could not be extracted: {detail}")
+        });
     }
     Ok(())
 }
@@ -273,24 +284,39 @@ pub fn write_updater_script(install_dir: &Path, update_dir: &Path) -> Result<Pat
     let exe_path = esc(&exe.to_string_lossy());
     let temp_root = esc(&update_temp_dir().to_string_lossy());
     let ps = format!(
-        r#"$ErrorActionPreference = 'Stop'
+        r#"$ErrorActionPreference = 'Continue'
 $appDir  = '{app_dir}'
 $srcDir  = '{src_dir}'
 $exePath = '{exe_path}'
+$logPath = Join-Path $env:TEMP 'WinWhisperFlow-Updater.log'
+function Write-Log($message) {{
+    try {{ Add-Content -LiteralPath $logPath -Value ("[" + (Get-Date -Format 'HH:mm:ss') + "] " + $message) }} catch {{ }}
+}}
+Write-Log "Updater started"
+Write-Log "Install dir: $appDir"
 $deadline = (Get-Date).AddSeconds(30)
 while ((Get-Date) -lt $deadline) {{
-    $procs = Get-Process -Name 'WinWhisperFlow' -ErrorAction SilentlyContinue
-    if (-not $procs) {{ break }}
+    if (-not (Get-Process -Name 'WinWhisperFlow' -ErrorAction Ignore)) {{ break }}
     Start-Sleep -Milliseconds 500
 }}
-& robocopy $srcDir $appDir /MIR /XD __pycache__ /XF *.pyc /NFL /NDL /NJH /NJS /NC /NS /R:2 /W:1
-if ($LASTEXITCODE -ge 8) {{
-    Add-Type -AssemblyName PresentationFramework
-    [System.Windows.MessageBox]::Show("Update failed during file copy (robocopy exit $LASTEXITCODE).`nPlease reinstall manually.", "WinWhisper Flow Updater", 0, 48) | Out-Null
+$copyOut = & robocopy $srcDir $appDir /MIR /NFL /NDL /NJH /NJS /NC /NS /R:2 /W:1 2>&1
+$copyCode = $LASTEXITCODE
+Write-Log "robocopy exit $copyCode"
+if ($copyCode -ge 8) {{
+    Write-Log ("robocopy output: " + (($copyOut | Out-String).Trim()))
+    try {{
+        Add-Type -AssemblyName PresentationFramework
+        [System.Windows.MessageBox]::Show("Update failed during file copy (robocopy exit $copyCode).`nPlease reinstall manually.", "WinWhisper Flow Updater", 0, 48) | Out-Null
+    }} catch {{ Write-Log "Message box failed: $_" }}
     exit 1
 }}
 Remove-Item -Recurse -Force '{temp_root}' -ErrorAction SilentlyContinue
-Start-Process $exePath
+try {{
+    Start-Process -FilePath $exePath -WorkingDirectory $appDir
+    Write-Log "Restarted $exePath"
+}} catch {{
+    Write-Log "Restart failed: $_"
+}}
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 "#
     );
@@ -334,19 +360,23 @@ pub fn launch_updater(script_path: &Path, elevate: bool) -> Result<(), String> {
             arg.replace('\'', "''")
         );
         let status = hidden_command("powershell.exe")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps])
-            .status()
+            .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps])
+            .output()
             .map_err(|e| format!("Could not launch updater: {e}"))?;
-        if !status.success() {
+        if !status.status.success() {
             return Err("Administrator permission is needed to update this install.".into());
         }
     } else {
         hidden_command("powershell.exe")
             .arg("-NoProfile")
+            .arg("-NonInteractive")
             .arg("-ExecutionPolicy")
             .arg("Bypass")
             .arg("-File")
             .arg(script_path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
             .spawn()
             .map_err(|e| format!("Could not launch updater: {e}"))?;
     }
