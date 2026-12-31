@@ -1,6 +1,6 @@
 #define MyAppName      "WinWhisper Flow"
 ; Must match version in Cargo.toml
-#define MyAppVersion   "1.0.0"
+#define MyAppVersion   "1.1.0"
 #define MyAppPublisher "WinWhisper Flow"
 #define MyAppExeName   "WinWhisperFlow.exe"
 #define MyAppRegKey    "Software\WinWhisperFlow"
