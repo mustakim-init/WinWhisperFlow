@@ -16,6 +16,14 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          # Also caches target/ (including the C++ speech-engine build output)
+          # and keeps the cache even when a later step fails.
+          workspaces: "."
+          cache-on-failure: true
+
       - name: Install Vulkan SDK
         # Pinned on purpose: this action unpacks the Windows installer with 7z,
         # and SDK 1.4.313.0+ changed the installer layout so Include/ and Lib/
