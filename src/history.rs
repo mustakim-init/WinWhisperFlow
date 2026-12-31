@@ -4,7 +4,6 @@ use std::fs;
 use std::path::Path;
 
 pub const MAX_HISTORY: usize = 5000;
-pub const DEFAULT_HISTORY_LIMIT: usize = 200;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct HistoryEntry {
@@ -90,10 +89,6 @@ pub fn load_with(path: &Path, limit: usize, retention_days: u64) -> Vec<HistoryE
         let _ = save_to(path, &entries);
     }
     entries
-}
-
-pub fn load() -> Vec<HistoryEntry> {
-    load_from(&crate::paths::history_path())
 }
 
 pub fn save_to(path: &Path, entries: &[HistoryEntry]) -> std::io::Result<()> {

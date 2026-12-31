@@ -85,7 +85,6 @@ pub fn download<F: FnMut(DownloadProgress)>(
 ) -> Result<(), String> {
     let progress = |emit: &mut F, downloaded: u64, total: u64, status: &str, error: Option<String>, speed: f64| {
         emit(DownloadProgress {
-            model: SMART_ID.to_string(),
             composite: SMART_ID.to_string(),
             downloaded,
             total,

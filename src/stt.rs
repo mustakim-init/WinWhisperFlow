@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::time::Instant;
 
 use transcribe_cpp::{
@@ -105,7 +104,8 @@ pub fn build_run_options(model_id: &str, language: Option<&str>, profile: &Profi
 /// Runs in-process using transcribe.cpp (ggml). Uses the GPU (CUDA, Vulkan or
 /// Metal) when available and allowed, and falls back to the CPU automatically.
 pub struct NativeEngine {
-    model: Model,
+    /// Kept alive for as long as the engine lives; the session was created from it.
+    _model: Model,
     session: Session,
     pub model_id: String,
     pub load_ms: u64,
@@ -157,7 +157,7 @@ impl NativeEngine {
                     Ok(model) => match model.session_with(&session_options) {
                         Ok(session) => {
                             return Ok(Self {
-                                model,
+                                _model: model,
                                 session,
                                 model_id: id,
                                 load_ms: started.elapsed().as_millis() as u64,
@@ -191,7 +191,7 @@ impl NativeEngine {
             .session_with(&session_options)
             .map_err(|e| format!("Could not start the speech engine: {e}"))?;
         Ok(Self {
-            model,
+            _model: model,
             session,
             model_id: id,
             load_ms: started.elapsed().as_millis() as u64,
@@ -238,15 +238,6 @@ impl NativeEngine {
             elapsed_ms: started.elapsed().as_millis() as u64,
         })
     }
-}
-
-/// True when the engine library is built into this executable.
-pub fn engine_available() -> bool {
-    true
-}
-
-pub fn is_model_file(path: &Path) -> bool {
-    path.is_file()
 }
 
 #[cfg(test)]

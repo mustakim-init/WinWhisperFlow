@@ -12,6 +12,7 @@ use ort::value::Tensor;
 use realfft::num_complex::Complex32;
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
 
+#[cfg(test)]
 pub const MODEL_RATE: u32 = 44100;
 pub const N_FFT: usize = 7680;
 pub const HOP: usize = 1024;
@@ -331,11 +332,6 @@ pub fn separate(
         progress((done as f32 / total.max(1) as f32).min(1.0));
     }
     Ok((out_l, out_r))
-}
-
-/// True when the separator runtime can be located on this machine.
-pub fn runtime_available() -> bool {
-    ensure_runtime().is_ok()
 }
 
 #[cfg(test)]

@@ -344,7 +344,6 @@ pub fn recommend_for_language(language: &str, ram_bytes: u64) -> ModelRecommenda
 
 #[derive(Clone, Debug)]
 pub struct DownloadProgress {
-    pub model: String,
     pub composite: String,
     pub downloaded: u64,
     pub total: u64,
@@ -728,7 +727,6 @@ fn emit_progress<F: FnMut(DownloadProgress)>(
     speed: f64,
 ) {
     emit(DownloadProgress {
-        model: id.to_string(),
         composite: id.to_string(),
         downloaded,
         total,
@@ -955,14 +953,6 @@ fn fetch_to<F: FnMut(DownloadProgress)>(
     fetch_to_with_agent(&agent, spec, cancel, emit)
 }
 
-pub fn download_model<F: FnMut(DownloadProgress)>(
-    id: &str,
-    cancel: Arc<AtomicBool>,
-    emit: F,
-) -> Result<(), String> {
-    download_model_with_options(id, cancel, &DownloadOptions::default(), emit)
-}
-
 pub fn download_model_with_options<F: FnMut(DownloadProgress)>(
     id: &str,
     cancel: Arc<AtomicBool>,
@@ -1024,13 +1014,6 @@ pub fn download_file_with_options<F: FnMut(DownloadProgress)>(
 }
 
 /// Download the vocal separator model (MDX-Net, ONNX).
-pub fn download_separator<F: FnMut(DownloadProgress)>(
-    cancel: Arc<AtomicBool>,
-    emit: F,
-) -> Result<(), String> {
-    download_separator_with_options(cancel, &DownloadOptions::default(), emit)
-}
-
 pub fn download_separator_with_options<F: FnMut(DownloadProgress)>(
     cancel: Arc<AtomicBool>,
     opts: &DownloadOptions,

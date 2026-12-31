@@ -3,7 +3,6 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -48,10 +47,6 @@ impl AudioHandle {
         Self { tx }
     }
 
-    pub fn list_devices(&self) -> Vec<String> {
-        self.device_info().0
-    }
-
     /// Returns all microphone names, plus the name of the system default
     /// microphone (what the OS uses when the app is set to System default).
     pub fn device_info(&self) -> (Vec<String>, Option<String>) {
@@ -61,10 +56,6 @@ impl AudioHandle {
         }
         rx.recv_timeout(std::time::Duration::from_secs(3))
             .unwrap_or_default()
-    }
-
-    pub fn start(&self, device_index: i32, level_cb: Arc<dyn Fn(f32) + Send + Sync>) -> Result<(), String> {
-        self.start_mode(device_index, false, level_cb)
     }
 
     /// Open the microphone. With `warm` enabled, an already-open microphone is
@@ -702,6 +693,7 @@ pub fn write_wav(path: &std::path::Path, samples: &[i16], rate: u32) -> std::io:
     Ok(())
 }
 
+#[cfg(test)]
 pub fn wav_duration_secs(path: &std::path::Path) -> f32 {
     let Ok(bytes) = std::fs::read(path) else {
         return 0.0;
@@ -717,11 +709,6 @@ pub fn wav_duration_secs(path: &std::path::Path) -> f32 {
         }
     }
     data_len as f32 / 32000.0
-}
-
-#[allow(dead_code)]
-pub fn stop_flag_helper(flag: &Arc<AtomicBool>) -> bool {
-    flag.load(Ordering::SeqCst)
 }
 
 #[cfg(test)]

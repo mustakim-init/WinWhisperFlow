@@ -199,11 +199,13 @@ pub fn update_bindings(config: &HotkeyConfig) {
 }
 
 /// Currently active main chord key codes, sorted (for diagnostics and tests).
+#[cfg(test)]
 pub fn active_chord_vks() -> Vec<i32> {
     bindings().lock().main.clone()
 }
 
 /// Active (main, paste-last, cancel) key codes (tests / diagnostics).
+#[cfg(test)]
 pub fn active_bindings() -> (Vec<i32>, Vec<i32>, Vec<i32>) {
     let b = bindings().lock();
     (b.main.clone(), b.paste_last.clone(), b.cancel.clone())

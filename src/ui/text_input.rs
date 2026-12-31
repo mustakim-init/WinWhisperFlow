@@ -84,11 +84,6 @@ impl TextInput {
         }
     }
 
-    pub fn with_height(mut self, height: f32) -> Self {
-        self.height = height;
-        self
-    }
-
     pub fn content(&self) -> &str {
         &self.content
     }

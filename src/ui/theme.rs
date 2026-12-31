@@ -1,4 +1,4 @@
-use gpui::{px, rgb, App, BoxShadow, Global, Hsla, Rgba};
+use gpui::{px, rgb, App, Global, Hsla, Rgba};
 use gpui_kit::component::theme::{Theme, ThemeMode};
 
 /// Restrained palette in the spirit of OpenCode / Hex: near-neutral surfaces,
@@ -107,25 +107,12 @@ impl Palette {
 
     /// Card surface (kept opaque on purpose: flat hairline cards read cleaner
     /// than stacked glass, matching the reference apps).
-    pub fn glass(&self) -> Rgba {
-        rgb(self.card)
-    }
-
     pub fn glass_strong(&self) -> Rgba {
         rgb(self.card)
     }
 
     pub fn glass_border(&self) -> Rgba {
         rgb(self.border)
-    }
-
-    pub fn glow(&self, amount: f32) -> Rgba {
-        rgb(self.accent).opacity(amount)
-    }
-
-    /// Flat cards: elevation comes from the hairline border, not a blur.
-    pub fn glass_shadow(&self) -> Vec<BoxShadow> {
-        Vec::new()
     }
 
     pub fn variant_hex(&self, variant: &str) -> u32 {
@@ -137,17 +124,6 @@ impl Palette {
             "accent" => self.accent,
             _ => self.muted_fg,
         }
-    }
-
-    pub fn hsla(&self, hex: u32, opacity: f32) -> Hsla {
-        let c: Hsla = rgb(hex).into();
-        let mut out = c;
-        out.a = opacity;
-        out
-    }
-
-    pub fn stop(&self, hex: u32, opacity: f32, pct: f32) -> gpui::LinearColorStop {
-        gpui::linear_color_stop(self.hsla(hex, opacity), pct)
     }
 }
 

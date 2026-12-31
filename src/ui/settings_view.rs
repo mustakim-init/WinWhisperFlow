@@ -934,7 +934,7 @@ impl AppView {
             .flex()
             .items_center()
             .gap_2()
-            .child(widgets::section_title("Smart text model", p));
+            .child(widgets::section_title(crate::smart::SMART_NAME, p));
         let card = widgets::card(p).child(if ready {
             title.child(badge_soft("Ready", p.success))
         } else {

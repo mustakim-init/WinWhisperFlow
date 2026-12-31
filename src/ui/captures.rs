@@ -18,6 +18,7 @@ fn source_color(source: &str, p: &Palette) -> u32 {
 
 /// Captures are stored newest-first; keep that order and filter on text,
 /// source label or language.
+#[cfg(test)]
 pub fn filter_history(history: &[HistoryEntry], query: &str) -> Vec<HistoryEntry> {
     filter_captures(history, query, false)
 }

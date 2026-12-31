@@ -13,9 +13,7 @@ impl AppView {
         variant: &str,
         cx: &mut Context<Self>,
     ) {
-        self.toast_seq += 1;
         self.toasts.push(super::app::Toast {
-            id: self.toast_seq,
             title: title.into(),
             message: message.into(),
             variant: variant.into(),

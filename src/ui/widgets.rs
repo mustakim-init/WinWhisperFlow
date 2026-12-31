@@ -25,10 +25,6 @@ pub fn section_title(value: impl Into<SharedString>, p: &Palette) -> Div {
     text(value, 13.0, p.fg).font_weight(FontWeight::SEMIBOLD)
 }
 
-pub fn muted(value: impl Into<SharedString>, p: &Palette) -> Div {
-    text(value, 12.5, p.muted_fg)
-}
-
 /// Flat card with a hairline border (the reference apps' grouping surface).
 pub fn card(p: &Palette) -> Div {
     div()
@@ -77,22 +73,6 @@ pub fn badge_soft(label: impl Into<SharedString>, color: u32) -> Div {
     badge(label, 0, color)
         .bg(rgb(color).opacity(0.10))
         .text_color(rgb(color))
-}
-
-pub fn status_pill(label: impl Into<SharedString>, variant: &str, p: &Palette) -> Div {
-    let color = p.variant_hex(variant);
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .px(px(10.))
-        .py(px(3.))
-        .rounded_full()
-        .bg(rgb(p.card))
-        .border_1()
-        .border_color(rgb(p.border))
-        .child(div().size(px(6.)).rounded_full().bg(rgb(color)))
-        .child(text(label, 12.0, p.fg).font_weight(FontWeight::MEDIUM))
 }
 
 pub fn divider(p: &Palette) -> Div {

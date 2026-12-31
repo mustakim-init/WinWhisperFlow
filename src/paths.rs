@@ -147,21 +147,6 @@ pub fn log_line(message: &str) {
     }
 }
 
-pub fn dir_size(path: &Path) -> u64 {
-    let mut total = 0u64;
-    if let Ok(entries) = fs::read_dir(path) {
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                total = total.saturating_add(dir_size(&p));
-            } else if let Ok(meta) = entry.metadata() {
-                total = total.saturating_add(meta.len());
-            }
-        }
-    }
-    total
-}
-
 pub fn format_bytes(bytes: u64) -> String {
     if bytes == 0 {
         return "0 B".into();

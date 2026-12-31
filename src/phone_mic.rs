@@ -22,7 +22,6 @@ const TRANSCRIBE_TIMEOUT: Duration = Duration::from_secs(300);
 pub struct PhoneStatus {
     pub running: bool,
     pub url: String,
-    pub local_ip: String,
     pub port: u16,
     pub recording: bool,
 }
@@ -37,7 +36,6 @@ struct PhoneInner {
     recording_count: AtomicUsize,
     recording_since: Mutex<Option<Instant>>,
     url: Mutex<String>,
-    local_ip: Mutex<String>,
     port: Mutex<u16>,
     shutdown: Mutex<Option<oneshot::Sender<()>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -48,10 +46,6 @@ struct PhoneInner {
 pub enum PhoneEvent {
     Status(PhoneStatus),
     Log(String),
-    Transcription {
-        wav_path: String,
-        reply: oneshot::Sender<Result<String, String>>,
-    },
 }
 
 pub struct PhoneAudioJob {
@@ -77,8 +71,18 @@ pub fn detect_lan_ip() -> String {
 fn ensure_crypto_provider() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let _ = tokio_rustls::rustls::crypto::ring::default_provider().install_default();
+        let _ = crypto_provider().install_default();
     });
+}
+
+/// The phone mic server is a LAN-only endpoint with a self-signed certificate,
+/// so the ring provider is enough here. rustls marks `ring::default_provider`
+/// as deprecated because ring has no post-quantum key exchange; the suggested
+/// alternative (aws-lc-rs) would add a C/assembly build dependency for no
+/// practical gain on a local link.
+#[allow(deprecated)]
+fn crypto_provider() -> tokio_rustls::rustls::crypto::CryptoProvider {
+    tokio_rustls::rustls::crypto::ring::default_provider()
 }
 
 fn generate_cert() -> Result<(Vec<u8>, Vec<u8>), String> {
@@ -110,7 +114,6 @@ fn status_of(inner: &PhoneInner) -> PhoneStatus {
     PhoneStatus {
         running: inner.running.load(Ordering::SeqCst),
         url: inner.url.lock().clone(),
-        local_ip: inner.local_ip.lock().clone(),
         port: *inner.port.lock(),
         recording,
     }
@@ -131,7 +134,6 @@ impl PhoneMic {
             recording_count: AtomicUsize::new(0),
             recording_since: Mutex::new(None),
             url: Mutex::new(String::new()),
-            local_ip: Mutex::new(String::new()),
             port: Mutex::new(DEFAULT_PORT),
             shutdown: Mutex::new(None),
             thread: Mutex::new(None),
@@ -156,7 +158,9 @@ impl PhoneMic {
         let (cert_der, key_der) = generate_cert()?;
         let certs = vec![CertificateDer::from(cert_der)];
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(key_der));
-        let mut config = ServerConfig::builder()
+        let mut config = ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
+            .with_safe_default_protocol_versions()
+            .map_err(|e| format!("Could not configure phone mic TLS: {e}"))?
             .with_no_client_auth()
             .with_single_cert(certs, key)
             .map_err(|e| format!("Could not configure phone mic certificate: {e}"))?;
@@ -171,7 +175,6 @@ impl PhoneMic {
 
         let local_ip = detect_lan_ip();
         let url = format!("https://{local_ip}:{port}/");
-        *self.inner.local_ip.lock() = local_ip;
         *self.inner.url.lock() = url.clone();
         *self.inner.port.lock() = port;
         self.inner.running.store(true, Ordering::SeqCst);

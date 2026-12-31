@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
@@ -84,10 +86,6 @@ impl Profile {
         }
         self.clamp();
         true
-    }
-
-    pub fn to_json(&self) -> Value {
-        serde_json::to_value(self).unwrap_or_else(|_| json!({}))
     }
 }
 
@@ -453,25 +451,6 @@ impl Settings {
         self.hotwords = p.hotwords;
     }
 
-    pub fn flat_json(&self) -> Value {
-        json!({
-            "theme": self.theme,
-            "sfx": self.sfx,
-            "auto_paste": self.auto_paste,
-            "startup": self.start_on_boot,
-            "model_unload_secs": self.model_unload_secs,
-            "gpu_acceleration": self.gpu_acceleration,
-            "audio_device": self.audio_device,
-            "language": self.language,
-            "temperature": self.temperature,
-            "no_speech_threshold": self.no_speech_threshold,
-            "log_prob_threshold": self.log_prob_threshold,
-            "compression_ratio_threshold": self.compression_ratio_threshold,
-            "condition_on_previous_text": self.condition_on_previous_text,
-            "hotwords": self.hotwords,
-        })
-    }
-
     pub fn set_profile_values(&mut self, _profile: &str, values: &Value) {
         let Some(obj) = values.as_object() else {
             return;
@@ -480,21 +459,6 @@ impl Settings {
             self.voice_profile.apply(k, v);
         }
         self.voice_profile.clamp();
-    }
-
-    pub fn structured_flat_applies(&self, key: &str, value: &Value, profile: Option<&str>) -> bool {
-        matches!(
-            key,
-            "temperature"
-                | "no_speech_threshold"
-                | "log_prob_threshold"
-                | "compression_ratio_threshold"
-                | "condition_on_previous_text"
-                | "hotwords"
-        ) && {
-            let _ = (value, profile);
-            true
-        }
     }
 }
 

@@ -16,7 +16,6 @@ use crate::history::HistoryEntry;
 use crate::hotkey;
 use crate::models::{self, DownloadProgress, ModelInfo};
 use crate::overlay::{OverlayMode, OverlayView};
-use crate::paths;
 use crate::services::{AppEvent, AppService, EventSink, ModelState, UpdateSnapshot};
 use crate::settings::{Profile, Settings};
 
@@ -79,7 +78,6 @@ pub struct FileUi {
 }
 
 pub struct Toast {
-    pub id: u64,
     pub title: String,
     pub message: String,
     pub variant: String,
@@ -271,7 +269,6 @@ pub struct AppView {
     pub(crate) logs_scroll: ScrollHandle,
     pub(crate) captures_scroll: ScrollHandle,
     pub(crate) toasts: Vec<Toast>,
-    pub(crate) toast_seq: u64,
     pub(crate) update: UpdateSnapshot,
     pub(crate) tuning_open: bool,
     pub(crate) sidebar_width: f32,
@@ -396,7 +393,6 @@ impl AppView {
             logs_scroll: ScrollHandle::new(),
             captures_scroll: ScrollHandle::new(),
             toasts: Vec::new(),
-            toast_seq: 0,
             update: svc.update_snapshot(),
             tuning_open: false,
             sidebar_width: settings.sidebar_width as f32,
@@ -739,9 +735,7 @@ impl AppView {
                         OverlayMode::Error(short),
                     ));
                 }
-                self.toast_seq += 1;
                 self.toasts.push(Toast {
-                    id: self.toast_seq,
                     title,
                     message,
                     variant,
@@ -1490,10 +1484,6 @@ pub fn language_cycle_value(current: &str, dir: i32) -> String {
 
 pub fn profile_default_json() -> Value {
     serde_json::to_value(Profile::voice_default()).unwrap_or_else(|_| json!({}))
-}
-
-pub fn default_models_dir_display() -> String {
-    paths::default_models_root().to_string_lossy().to_string()
 }
 
 #[cfg(test)]

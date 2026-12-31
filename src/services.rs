@@ -290,9 +290,6 @@ impl AppService {
                 crate::paths::log_line(&format!("[phone] {message}"));
                 phone_events(AppEvent::Log(format!("[{}] [phone] {message}", now_clock())));
             }
-            PhoneEvent::Transcription { reply, .. } => {
-                let _ = reply.send(Err("unused".into()));
-            }
         });
         let (capture_tx, capture_rx) = std::sync::mpsc::channel::<CaptureCmd>();
 
@@ -1833,10 +1830,6 @@ impl AppService {
             });
             self.emit(AppEvent::Phone(self.phone.status()));
         }
-    }
-
-    pub fn transcribe_file(self: &Arc<Self>, path: &str) {
-        self.transcribe_file_with_mode(path, false);
     }
 
     /// Transcribe an audio/video file. When `music` is true, vocals are first
