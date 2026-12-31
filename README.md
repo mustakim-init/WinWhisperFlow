@@ -1,136 +1,108 @@
 <div align="center">
 
-<img src="Icon.png" width="72" alt="WinWhisper Flow icon" />
+<img src="Icon.png" width="80" alt="WinWhisper Flow icon" />
 
 # WinWhisper Flow
 
-**Local, private speech-to-text for Windows.**
-Dictate anywhere on your PC — no internet connection, no cloud API, no data leaving your machine.
-
-[![Rust](https://img.shields.io/badge/Rust-1.85%2B-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![GPUI](https://img.shields.io/badge/UI-GPUI-4A90D9)](https://www.gpui.rs/)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011-0078D4?logo=windows&logoColor=white)](#download)
-[![License](https://img.shields.io/badge/License-Non--Commercial%20%2F%20Commercial-blue)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/mustakim-init/WinWhisperFlow?include_prereleases)](https://github.com/mustakim-init/WinWhisperFlow/releases)
-
-[Download](#download) · [Documentation](docs/README.md) · [Features](#features) · [Contributing](CONTRIBUTING.md) · [Report a Bug](https://github.com/mustakim-init/WinWhisperFlow/issues/new)
+Speech-to-text for Windows that runs on your own PC.
 
 </div>
 
----
+WinWhisper Flow sits in the tray and waits for a hotkey. Press it, say what you want to say, press it again, and the text appears in whatever app you were using — an editor, a chat box, a browser. The speech model runs inside the app on your CPU or graphics card, so your voice never leaves the machine.
 
-## What is WinWhisper Flow?
+It also transcribes audio and video files, pulls lyrics out of songs, and can use your phone as a wireless microphone over your local network.
 
-WinWhisper Flow is a **local alternative to cloud dictation tools** like Wispr Flow, Windows Voice Access, or browser-based speech APIs. Press a hotkey, speak, and your words are typed into whatever app has focus.
+## What it does
 
-The whole app is one small native Rust program. The UI is drawn with GPUI and [GPUI Kit](https://gpui-kit.com/) (buttons, switches, menus, themes). Speech recognition runs in the same process with [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (Whisper, Parakeet, Moonshine, Canary and SenseVoice GGUF models). Audio and video files are decoded with Symphonia and resampled with Rubato. There is no Python, no .NET, no Electron, no WebView2, no FFmpeg, and no child process.
+**Dictation.** A global hotkey (Ctrl + Alt + S by default) starts and stops recording. You can use it as a toggle, hold it to talk, or hold-or-tap, and change the key in Settings. The result is typed into the focused app, or copied to the clipboard if you turn pasting off. There are optional shortcuts for pasting the last result again and for cancelling a recording.
 
-No audio, transcript, or telemetry is ever sent off your device.
+**Text cleanup.** All switches are local: drop filler words ("um", "uh") and stutters, turn spoken punctuation ("comma", "new line", "bullet point") into real formatting, fix English capitalisation and small grammar slips, format lists as plain text, bullets, or numbered items, and teach it your own word replacements. The built-in rules handle this by themselves. For better grammar, spoken commands, and list detection you can also download the optional smart text model from Settings (Qwen2.5 1.5B run locally by llama.cpp, about 1.1 GB). It only listens on 127.0.0.1.
 
-## Features
+**File transcription.** Drop an audio or video file into the File tab and get a transcript with progress and a cancel button. Audio: WAV, MP3, FLAC, OGG, M4A, AAC, AIFF. Video: MP4, MKV, MOV, M4V. Decoding happens in-process.
 
-| | |
-|---|---|
-| 🔒 **100% offline** | Speech recognition runs in-process with Whisper. No account, no API key, no network at inference time. |
-| ⚡ **GPU acceleration** | Runs the speech model on your graphics card via CUDA (NVIDIA) or Vulkan (AMD / Intel / NVIDIA), with automatic CPU fallback. Toggle it in Settings → System. |
-| 🎙️ **Live dictation** | Press a global hotkey anywhere in Windows and speak — text is transcribed and pasted into the focused app. Toggle, hold-to-talk, or hold-or-tap modes; extra Paste Last and Cancel shortcuts. |
-| 🧹 **Text cleanup & vocabulary** | Removes filler words, applies spoken punctuation ("comma", "new line"), fixes English capitalisation, and learns your word replacements. Optional trailing space and auto-submit. |
-| 📁 **File transcription** | Drop in audio or video files (WAV, MP3, FLAC, OGG, M4A, AAC, AIFF, MP4, MKV, MOV, M4V) with progress and cancel. |
-| 🎵 **Song lyrics** | The Music tab splits vocals from the music with a local MDX-Net model (ONNX Runtime, no PyTorch) and then transcribes the lyrics. |
-| 📱 **Phone mic** | Turn your phone into a wireless microphone over your local network — scan a QR code, no app install needed. |
-| 🧠 **Multiple models** | Whisper (Tiny to Large V3) plus Parakeet, Moonshine, Canary and SenseVoice families (GGUF Q8_0) — the same catalog Handy offers — downloaded from Hugging Face with checksum checks, resumable downloads, mirror/proxy support, Verify / Repair, and custom GGUF import. |
-| 🎚️ **Smart capture** | Silence is trimmed (VAD), long recordings are split at pauses, and an optional warm microphone keeps a short pre-roll so the first word is not clipped. |
-| 🚀 **First-run setup** | A short wizard checks your microphone, picks your language, and recommends the best model for your computer. |
-| 🌙 **Low idle memory** | The model unloads after a set idle time and reloads on the next use. |
-| ✍️ **Captures** | Every transcription is saved to a searchable, paginated history with starred favourites, optional saved audio playback, retention limits, and edit/copy/delete. |
-| 🎨 **Clean desktop UI** | GPUI Kit components, deep sidebar with a raised panel, restrained charcoal accent with a single blue highlight, and a small floating status pill, in dark and light themes. |
+**Song lyrics.** The Music tab splits the vocals from the backing track with a local MDX-Net model, then transcribes the singing. The separator runs on ONNX Runtime and is downloaded on first use.
+
+**Phone mic.** Start the local server, scan the QR code with your phone, and the browser opens a simple mic page. Hold the button, speak, release — the transcript is pasted on the PC and saved to Captures. No app to install on the phone, and audio stays on your Wi-Fi.
+
+**Captures.** Every transcription is saved to a searchable history where you can star, edit, copy, play back (if you keep recordings), or delete it. You can cap how many are kept and how long they live.
+
+**Models.** Whisper (Tiny through Large V3), Parakeet, Moonshine, Canary, and SenseVoice are available as GGUF models, plus the vocal separator for the Music tab. Models are downloaded from Hugging Face with checksum checks and resumable downloads, with mirror and proxy settings if the connection is slow. You can also point the app at a folder of your own GGUF files.
+
+**Recording helpers.** Silence is trimmed before transcribing, long recordings are cut at pauses and processed in parts, and the model can unload itself after a few idle minutes and reload on the next use to keep memory low.
+
+## The app
+
+Five pages, all in one window:
+
+- **Dictate** — Voice, File, and Music tabs, plus the latest result and a collapsible recognition tuning panel (temperature, silence sensitivity, confidence threshold).
+- **Captures** — the transcript history. Pick one on the left to read, edit, star, copy, or delete it.
+- **Phone** — the phone microphone server, QR code, and short setup steps.
+- **Models** — installed models, the rest of the catalogue, and model storage controls.
+- **Settings** — General, Audio, Transcription, Captures, Storage, System, Logs, and About.
+
+The sidebar can be dragged wider or narrower, and the window has a dark and a light theme.
 
 ## How it works
 
-```
-┌──────────────────────────────────────────────┐
-│        GPUI window (Rust, in-process)        │
-│  Dictate · Captures · Phone · Models · ...   │
-└───────────────────────┬──────────────────────┘
-                        │ service layer (threads + events)
-┌───────────────────────┴──────────────────────┐
-│  Audio capture (WASAPI) · Global hotkey hook │
-│  Phone mic server (local HTTP + QR code)     │
-│  transcribe.cpp (GGUF ASR) in-process        │
-│  Symphonia + Rubato (file decode, 16 kHz)    │
-└──────────────────────────────────────────────┘
-```
+The whole app is one Rust executable. The interface is drawn with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/). Speech recognition runs in the same process through [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), which is built from source once and linked in; it uses Vulkan or CUDA when available and falls back to the CPU otherwise. Audio and video files are decoded with Symphonia and resampled with Rubato. Microphone capture uses the Windows audio APIs (WASAPI), and global hotkeys and the tray icon use Win32. There is no Python, Electron, WebView, or FFmpeg dependency. The only helper process is the optional smart text model, a llama.cpp server bound to localhost that starts when that model is in use.
 
-### Stack
-
-| Layer | Technology |
+| Layer | What it uses |
 |---|---|
 | Language | Rust |
-| UI | GPUI + GPUI Kit (GPU-rendered, native Win32 window) |
-| Audio capture | Windows WASAPI (capture, 16 kHz mono) |
-| Speech-to-text | transcribe.cpp (Whisper / Parakeet / Moonshine / Canary / SenseVoice GGUF, CUDA / Vulkan GPU or multi-threaded CPU) |
-| File decoding | Symphonia (audio and video containers) + Rubato (resampling) |
-| Vocal separation | MDX-Net (UVR-MDX-NET-Voc_FT, ONNX) on ONNX Runtime via `ort`, FFT with `realfft` |
-| Phone mic transport | Local HTTP server + browser microphone, paired via QR code |
-| Packaging | Single `WinWhisperFlow.exe` · Inno Setup installer |
+| Interface | GPUI + GPUI Kit, native Win32 window |
+| Speech engine | transcribe.cpp (Whisper, Parakeet, Moonshine, Canary, SenseVoice GGUF) on Vulkan, CUDA, or CPU |
+| Audio capture | WASAPI, 16 kHz mono |
+| File decoding | Symphonia + Rubato |
+| Vocal separation | MDX-Net (UVR-MDX-NET-Voc_FT) on ONNX Runtime via `ort` |
+| Smart text (optional) | Qwen2.5 1.5B Instruct on llama.cpp, local server on 127.0.0.1 |
+| Phone mic | Local HTTP server with a browser microphone page, paired by QR code |
+| Packaging | Single `WinWhisperFlow.exe`, plus an Inno Setup installer |
 
 ## Download
 
-Grab the latest installer from the **[Releases page](https://github.com/mustakim-init/WinWhisperFlow/releases)**. Everything needed ships in one executable.
+Get the latest installer from the [Releases page](https://github.com/mustakim-init/WinWhisperFlow/releases). A portable zip is published alongside it.
 
-| Requirement | Minimum |
+| | |
 |---|---|
-| OS | Windows 10 (build 19041+) or Windows 11, 64-bit (primary). macOS / Linux can be built from source and are less tested. |
-| RAM | 4 GB (8 GB recommended for Medium and larger models) |
-| Disk | 50 MB for the app, plus 45 MB – 1.6 GB per model (and 64 MB for the optional vocal separator) |
-| CPU | Any x64 CPU with AVX support (AVX2 recommended) |
-| GPU | Optional. AMD / Intel / NVIDIA with Vulkan drivers, or NVIDIA with CUDA. Falls back to CPU automatically. |
+| OS | Windows 10 (build 19041 or newer) or Windows 11, 64-bit |
+| RAM | 4 GB minimum; 8 GB or more for Medium and larger models |
+| Disk | About 50 MB for the app, plus 35 MB to 1.6 GB per speech model, about 64 MB for the vocal separator, and about 1.1 GB for the optional smart text model |
+| CPU | Any 64-bit x86 CPU with AVX; AVX2 recommended |
+| GPU | Optional. AMD, Intel, or NVIDIA with Vulkan drivers, or NVIDIA with CUDA. Falls back to CPU. |
 
-New here? Start with the **[Getting Started guide](docs/user-guide.md)**.
+Speech models are stored in `%LOCALAPPDATA%\WinWhisperFlow\models`. New here? Read the [Getting Started guide](docs/user-guide.md).
 
-## Quick Start (from source)
+## Build from source
 
 ```powershell
 git clone https://github.com/mustakim-init/WinWhisperFlow.git
 cd WinWhisperFlow
 
-# Build the native speech engine once (Vulkan GPU is enabled when the Vulkan SDK is found), then the app
+# Build the speech engine once (Vulkan is enabled if the Vulkan SDK is found)
 .\scripts\build-native.ps1
+
+# Point the app at the engine you just built, then build the app
 $env:TRANSCRIBE_DIR = "$PWD\.native\transcribe"
 cargo build --release
 .\target\release\WinWhisperFlow.exe
 ```
 
-Run `.\scripts\publish.ps1` once to also fetch `onnxruntime.dll` (needed for the Music tab) into the app data folder and produce the portable zip.
+You need Rust 1.85 or newer, CMake 3.20 or newer, and a C++ compiler (MinGW-w64 or MSVC). A Vulkan SDK (1.3 or newer) and a CUDA Toolkit (12 or newer, with `nvcc` on PATH) are optional and only needed for GPU acceleration.
 
-**Prerequisites for building from source:**
+To make a portable zip, run `.\scripts\publish.ps1`; `.\scripts\build-installer.ps1` builds the installer with Inno Setup. Close the running app first, because the executable is locked while it runs.
 
-| Tool | Version |
-|---|---|
-| Rust | 1.85 or newer |
-| CMake | 3.20 or newer (builds the speech engine) |
-| C++ compiler | MinGW-w64 (GNU toolchain) or MSVC |
-| Vulkan SDK | Optional, 1.3+ (GPU acceleration on AMD / Intel / NVIDIA) |
-| CUDA Toolkit | Optional, 12+ (NVIDIA CUDA acceleration; nvcc on PATH) |
-
-Full build, packaging, and installer instructions: **[docs/building-from-source.md](docs/building-from-source.md)**.
-
-## Keyboard shortcut
-
-WinWhisper Flow uses a single configurable global hotkey to start and stop dictation — **`Ctrl + Alt + S`** by default. Change it any time under **Settings → General**.
+More detail, including packaging notes, is in [docs/building-from-source.md](docs/building-from-source.md).
 
 ## Documentation
 
-Full documentation lives in **[`/docs`](docs/README.md)**:
-
-- 📥 [Installation Guide](docs/installation.md)
-- 📖 [User Guide](docs/user-guide.md)
-- 📱 [Phone Mic Setup](docs/phone-mic.md)
-- ⚙️ [Configuration Reference](docs/configuration.md)
-- 🛠️ [Troubleshooting](docs/troubleshooting.md)
-- ❓ [FAQ](docs/faq.md)
-- 🔒 [Privacy & Security](docs/privacy-and-security.md)
-- 🧑‍💻 [Building from Source](docs/building-from-source.md)
+- [Installation](docs/installation.md)
+- [User guide](docs/user-guide.md)
+- [Phone mic setup](docs/phone-mic.md)
+- [Configuration reference](docs/configuration.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [FAQ](docs/faq.md)
+- [Privacy and security](docs/privacy-and-security.md)
+- [Building from source](docs/building-from-source.md)
 
 ## Contributing
 
@@ -138,23 +110,22 @@ Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-WinWhisper Flow uses a **dual license**:
+WinWhisper Flow is dual-licensed:
 
-- **Non-commercial use** — free, for personal and hobby projects.
-- **Commercial use** — requires a paid license.
+- **Non-commercial use** is free for personal and hobby projects.
+- **Commercial use** requires a paid license.
 
-See [LICENSE](LICENSE) for full terms and pricing tiers. For commercial licensing, contact **mioact2smart@gmail.com**.
+See [LICENSE](LICENSE) for the full terms. For commercial licensing, contact mioact2smart@gmail.com.
 
 ## Credits
 
-- [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) and [ggml](https://github.com/ggml-org/ggml) — native speech engine
-- [Whisper](https://github.com/openai/whisper) — speech recognition models
-- [GPUI](https://www.gpui.rs/) — UI framework
+- [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) and [ggml](https://github.com/ggml-org/ggml) — the speech engine
+- [Whisper](https://github.com/openai/whisper) — the original speech recognition models
+- [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/) — the interface toolkit
 - [Symphonia](https://github.com/pdeljanov/Symphonia) and [Rubato](https://github.com/HEnquist/rubato) — audio decoding and resampling
+- [ONNX Runtime](https://onnxruntime.ai/) — runs the vocal separator
 - [Handy](https://github.com/cjpais/Handy) and [Voicebox](https://voicebox.moda) — design inspiration
 
 ---
 
-<div align="center">
-Made by <a href="https://github.com/mustakim-init">Mustakim Ahmed</a> — a hobby project, built in the open.
-</div>
+Made by [Mustakim Ahmed](https://github.com/mustakim-init). A hobby project, built in the open.
